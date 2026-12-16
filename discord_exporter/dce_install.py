@@ -1,6 +1,6 @@
 """Install the matching DiscordChatExporter CLI for a standalone GUI."""
 
-import json
+import hashlib
 import os
 import platform
 import shutil
@@ -12,7 +12,13 @@ from pathlib import Path
 
 import certifi
 
-RELEASE_API = "https://api.github.com/repos/Tyrrrz/DiscordChatExporter/releases/latest"
+DCE_VERSION = "2.48"
+RELEASE_BASE = f"https://github.com/Tyrrrz/DiscordChatExporter/releases/download/{DCE_VERSION}"
+ARCHIVE_SHA256 = {
+    "DiscordChatExporter.Cli.win-x64.zip": "9f6706f6311f1387bc29d536e951d6c758716a57f59a2f2ce1718616ea6574b1",
+    "DiscordChatExporter.Cli.osx-arm64.zip": "623f9d2dce568e17a46b8fbd366a18dca49803d386216f4ba24507d2c000fee9",
+    "DiscordChatExporter.Cli.osx-x64.zip": "91b4eae3525df85d084969004f3a287edad4eeaafd664e4869b26bb8422e2e88",
+}
 MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
 
 
@@ -31,26 +37,18 @@ def asset_name() -> str:
 
 
 def install_latest(config) -> str:
-    """Download once into the user's config directory, then save its executable path."""
+    """Install the audited DCE release, verifying its archive before extraction."""
     existing = config.get_dce_path()
     if existing:
         return existing
 
     name = asset_name()
-    request = urllib.request.Request(RELEASE_API, headers={"User-Agent": "discord-downloader"})
+    url = f"{RELEASE_BASE}/{name}"
     tls_context = ssl.create_default_context(cafile=certifi.where())
-    with urllib.request.urlopen(request, timeout=30, context=tls_context) as response:
-        release = json.load(response)
-    asset = next((item for item in release["assets"] if item["name"] == name), None)
-    if asset is None:
-        raise RuntimeError(f"최신 DCE 릴리스에 {name} 파일이 없습니다.")
-    url = asset["browser_download_url"]
-    if not url.startswith("https://github.com/Tyrrrz/DiscordChatExporter/releases/download/"):
-        raise RuntimeError("DCE 다운로드 주소가 예상한 GitHub 릴리스 주소가 아닙니다.")
 
     config_dir = config.get_config_path()
     config_dir.mkdir(parents=True, exist_ok=True)
-    target_dir = config_dir / "dce" / release["tag_name"] / name.removesuffix(".zip")
+    target_dir = config_dir / "dce" / DCE_VERSION / name.removesuffix(".zip")
     executable = target_dir / ("DiscordChatExporter.Cli.exe" if os.name == "nt" else "DiscordChatExporter.Cli")
     if executable.is_file():
         config.set_dce_path(str(executable))
@@ -58,6 +56,7 @@ def install_latest(config) -> str:
 
     with tempfile.TemporaryDirectory(dir=config_dir) as temporary:
         archive_path = Path(temporary) / name
+        digest = hashlib.sha256()
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "discord-downloader"}), timeout=60, context=tls_context) as response, archive_path.open("wb") as output:
             if int(response.headers.get("Content-Length", "0")) > MAX_ARCHIVE_BYTES:
                 raise RuntimeError("DCE 압축 파일 크기가 허용 범위를 넘었습니다.")
@@ -66,7 +65,11 @@ def install_latest(config) -> str:
                 copied += len(chunk)
                 if copied > MAX_ARCHIVE_BYTES:
                     raise RuntimeError("DCE 압축 파일 크기가 허용 범위를 넘었습니다.")
+                digest.update(chunk)
                 output.write(chunk)
+
+        if digest.hexdigest() != ARCHIVE_SHA256[name]:
+            raise RuntimeError("DCE 압축 파일 SHA-256 검증에 실패했습니다.")
 
         extracted = Path(temporary) / "extracted"
         extracted.mkdir()
