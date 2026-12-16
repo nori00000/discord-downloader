@@ -52,6 +52,8 @@
 │  [14:30:45] 완료: channel-1459814338754773161-20250113.html │
 │                                                             │
 │                                                  [ 로그 지우기 ] │
+├─────────────────────────────────────────────────────────────┤
+│                         [ Made by nori00000 · GitHub ]       │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -89,6 +91,7 @@
 | `channel_tree` | Treeview | 채널 목록 | - | - | 채널 조회 + 배치 선택 체크박스 |
 | `txt_log` | Text | 로그 | "" | - | 읽기 전용, 스크롤 |
 | `btn_clear_log`<sup>†</sup> | Button | 로그 지우기 | - | - | 로그 초기화 |
+| `btn_repository` | Button | Made by nori00000 · GitHub | - | - | 창 하단, 저장소 링크 열기 |
 
 > **설계 원본과의 차이**: `btn_toggle_mode`, `btn_settings`, `progress`(Progressbar)는 구현에서 제거됨.
 > `ent_channel` 단일 필드 → `ent_url` + `ent_server_id/channel_id/thread_id` 3개 독립 필드로 분리.

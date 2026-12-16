@@ -9,6 +9,7 @@ import os
 import queue
 import threading
 import tkinter as tk
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -51,6 +52,7 @@ class DiscordExporterGUI:
     MIN_WIDTH = 700
     MIN_HEIGHT = 750
     QUEUE_POLL_MS = 100  # Poll queue every 100ms
+    REPOSITORY_URL = "https://github.com/nori00000/discord-downloader"
 
     # Format options for dropdown
     FORMAT_OPTIONS = [
@@ -128,7 +130,21 @@ class DiscordExporterGUI:
         self._create_status_bar(main_frame)
         self._create_input_area(main_frame)
         self._create_execution_area(main_frame)
+        self._create_credit_area(main_frame)
         self._create_log_area(main_frame)
+
+    def _create_credit_area(self, parent):
+        """Keep the repository link visible at the bottom of the window."""
+        footer = ttk.Frame(parent)
+        footer.pack(side=tk.BOTTOM, fill=tk.X, pady=(5, 0))
+        ttk.Button(
+            footer,
+            text="Made by nori00000 · GitHub",
+            command=self._open_repository,
+        ).pack(side=tk.RIGHT)
+
+    def _open_repository(self):
+        webbrowser.open(self.REPOSITORY_URL)
 
     # =========================================================================
     # Status Bar
