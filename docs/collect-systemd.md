@@ -11,7 +11,7 @@ Description=Discord channel envelope collection
 
 [Service]
 Type=oneshot
-ExecStart=/home/YOU/discord-downloader/.venv/bin/discord-exporter collect --config /home/YOU/.discord-exporter/collect.json
+ExecStart=/home/YOU/discord-downloader/.venv/bin/discord-exporter collect --since-last --unattended --config /home/YOU/.discord-exporter/collect.json
 WorkingDirectory=/home/YOU
 NoNewPrivileges=true
 ```
@@ -42,4 +42,6 @@ systemctl --user list-timers discord-collect.timer
 journalctl --user -u discord-collect.service -n 30 --no-pager
 ```
 
-사용자 세션에 키체인이 없으면 예약 실행이 실패할 수 있습니다. 이때 서비스 파일에 토큰을 넣지 말고, 사용하는 OS의 키체인 접근 방식을 먼저 확인하세요. 수집 파일은 설정 파일 기준 `out/discord-YYYY-MM-DD.jsonl`이고, 원본 DCE JSON은 `raw/`에 남습니다. 두 위치 모두 개인 대화가 담길 수 있으므로 백업 범위를 정할 때 함께 다룹니다.
+사용자 세션에 키체인이 없으면 예약 실행이 실패할 수 있습니다. 이때 서비스 파일에 토큰을 넣지 말고, 사용하는 OS의 키체인 접근 방식을 먼저 확인하세요. `--unattended`는 고정 버전 DCE의 로컬 SHA-256 기록을 확인하고, 없거나 달라졌으면 다운로드 없이 실패합니다. 먼저 같은 사용자로 명령을 직접 실행해 DCE를 준비하세요. 수집 파일은 설정 파일 기준 `out/discord-YYYY-MM-DD.jsonl`이고, 원본 DCE JSON은 `raw/`에 남습니다. 두 위치 모두 개인 대화가 담길 수 있으므로 백업 범위를 정할 때 함께 다룹니다.
+
+JSONL 파일은 **수집한 UTC 날짜**별로 나뉘고, 기존 완성 줄은 다시 쓰지 않습니다. 이어 읽는 소비자는 파일별 마지막 **완전한 줄 뒤의 바이트 오프셋**을 보관하고 새 줄만 처리하세요. 중복 수집은 `item_uid`로도 방어하세요. 파일을 삭제하거나 오프셋 기록을 잃으면 처음부터 읽고 `item_uid`로 중복을 걸러야 합니다.

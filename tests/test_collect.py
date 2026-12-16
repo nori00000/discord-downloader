@@ -3,13 +3,15 @@
 import json
 import os
 import stat
+import sys
 from datetime import datetime, timezone
 
 import pytest
 
-from discord_exporter import cli
+from discord_exporter import cli, dce_install
 from discord_exporter import collect as collector
 from discord_exporter.config import ConfigManager
+from discord_exporter.dce_install import DCE_VERSION, install_latest, is_verified_install
 
 CHANNEL_ID = '123456789012345678'
 GUILD_ID = '223456789012345678'
@@ -94,6 +96,30 @@ def test_invalid_message_keeps_cursor_and_jsonl_unchanged(tmp_path):
         assert store.materialize(tmp_path / 'out') == []
 
 
+def test_jsonl_appends_without_changing_consumed_prefix(tmp_path):
+    raw = tmp_path / 'raw.json'
+    first = _message()
+    second = _message('423456789012345679', '두 번째 합성 메시지')
+    target = collector.CollectTarget(GUILD_ID, CHANNEL_ID)
+    with collector.CollectorStore(tmp_path / 'state.sqlite3') as store:
+        _raw(raw, [first])
+        store.ingest('default', 'bot', target, raw, '2026-12-16T09:00:00+00:00')
+        destination = store.materialize(tmp_path / 'out')[0]
+        prefix = destination.read_bytes()
+        offset = len(prefix)
+        _raw(raw, [first, second])
+        store.ingest('default', 'bot', target, raw, '2026-12-16T09:00:00+00:00')
+        store.materialize(tmp_path / 'out')
+        assert destination.read_bytes().startswith(prefix)
+        with destination.open('rb') as stream:
+            stream.seek(offset)
+            new_lines = stream.read().splitlines()
+        assert len(new_lines) == 1
+        assert json.loads(new_lines[0])['meta']['message_id'] == second['id']
+        store.materialize(tmp_path / 'out')
+        assert len(destination.read_bytes().splitlines()) == 2
+
+
 def test_collect_two_runs_second_adds_zero_duplicates(
         isolated_home, fake_dce, tmp_path, monkeypatch):
     config = ConfigManager()
@@ -131,7 +157,7 @@ def test_collect_cli_summary_uses_configured_targets(tmp_path, monkeypatch, caps
     settings_path.write_text(json.dumps({'channels': [{'channel_id': CHANNEL_ID}]}))
     seen = []
 
-    def fake_collect(settings):
+    def fake_collect(settings, unattended=False):
         seen.append(settings.targets[0].channel_id)
         return {'new_items': 2, 'completed': {CHANNEL_ID: 2},
                 'failed': {}, 'paths': [tmp_path / 'out/discord-2026-12-16.jsonl']}
@@ -145,6 +171,80 @@ def test_collect_cli_summary_uses_configured_targets(tmp_path, monkeypatch, caps
     assert seen == [CHANNEL_ID]
     assert summary['new_items'] == 2
     assert summary['completed_channels'] == 1
+
+
+def test_unattended_rejects_missing_dce_without_download(
+        isolated_home, tmp_path, monkeypatch):
+    config = ConfigManager()
+    config.set_token('synthetic-token')
+    settings = collector.CollectSettings(
+        None, None, (collector.CollectTarget(GUILD_ID, CHANNEL_ID),),
+        tmp_path / 'out', tmp_path / 'raw', tmp_path / 'state.sqlite3',
+    )
+    monkeypatch.setattr(collector, 'install_latest',
+                        lambda config: pytest.fail('unattended downloaded DCE'))
+    with pytest.raises(RuntimeError, match='사전 설치'):
+        collector.collect(settings, config, unattended=True)
+    assert not settings.output_dir.exists()
+
+
+def test_managed_dce_digest_detects_change(isolated_home, monkeypatch):
+    monkeypatch.setattr(dce_install, 'asset_name',
+                        lambda: 'DiscordChatExporter.Cli.osx-arm64.zip')
+    config = ConfigManager()
+    dce = (config.get_config_path() / 'dce' / DCE_VERSION /
+           'DiscordChatExporter.Cli.osx-arm64' /
+           ('DiscordChatExporter.Cli.exe' if os.name == 'nt' else 'DiscordChatExporter.Cli'))
+    dce.parent.mkdir(parents=True)
+    dce.write_text('synthetic executable')
+    config.set_dce_path(str(dce))
+    # In a real installation this digest is recorded after archive SHA-256 verification.
+    install_latest(config)
+    assert is_verified_install(config)
+    dce.write_text('changed executable')
+    assert not is_verified_install(config)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='test uses a POSIX executable shebang')
+def test_real_exporter_argv_and_failed_run_preserves_cursor(
+        isolated_home, tmp_path):
+    config = ConfigManager()
+    config.set_token('synthetic-token')
+    script = tmp_path / 'fake-dce'
+    argv_path = tmp_path / 'argv.json'
+    script.write_text(
+        f'#!{sys.executable}\n'
+        'import json, os, pathlib, sys\n'
+        f'pathlib.Path({str(argv_path)!r}).write_text(json.dumps(sys.argv[1:]))\n'
+        'if os.environ.get("DISCORD_TOKEN") != "synthetic-token": sys.exit(7)\n'
+        'if os.environ.get("FAKE_DCE_FAIL") == "1": sys.exit(9)\n'
+        f'data = {{"guild": {{"id": "{GUILD_ID}"}}, '
+        f'"channel": {{"id": "{CHANNEL_ID}"}}, '
+        f'"messages": [{json.dumps(_message())}]}}\n'
+        'pathlib.Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(data))\n',
+    )
+    script.chmod(0o755)
+    config.set_dce_path(str(script))
+    settings = collector.CollectSettings(
+        None, None, (collector.CollectTarget(GUILD_ID, CHANNEL_ID),),
+        tmp_path / 'out', tmp_path / 'raw', tmp_path / 'state.sqlite3',
+    )
+    first = collector.collect(settings, config)
+    assert first['new_items'] == 1
+    args = json.loads(argv_path.read_text())
+    assert '--utc' in args and '--after' not in args
+    assert 'synthetic-token' not in args and '-t' not in args
+    os.environ['FAKE_DCE_FAIL'] = '1'
+    try:
+        failed = collector.collect(settings, config)
+    finally:
+        os.environ.pop('FAKE_DCE_FAIL')
+    assert failed['failed'] and failed['new_items'] == 0
+    args = json.loads(argv_path.read_text())
+    assert args[args.index('--after') + 1] == _message()['id']
+    assert '--utc' in args and 'synthetic-token' not in args
+    with collector.CollectorStore(settings.database) as store:
+        assert store.cursor('default', 'user', CHANNEL_ID) == _message()['id']
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='Windows uses profile ACLs')

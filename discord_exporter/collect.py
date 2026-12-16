@@ -6,7 +6,6 @@ import json
 import os
 import secrets
 import sqlite3
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +14,7 @@ from uuid import uuid4
 
 from .config import ConfigManager
 from .core.errors import ErrorCode
-from .dce_install import install_latest
+from .dce_install import install_latest, is_verified_install
 from .exporter import Exporter, ExportOptions
 from .utils import ExportFormat, sanitize_error_message, validate_channel_id, validate_guild_id
 
@@ -233,7 +232,7 @@ class CollectorStore:
         return new_count
 
     def materialize(self, output_dir: Path) -> list[Path]:
-        """Rebuild date files atomically, so retrying after a crash adds no duplicate lines."""
+        """Append only missing complete lines, preserving consumer byte offsets."""
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         if os.name != 'nt':
@@ -244,24 +243,35 @@ class CollectorStore:
         written = []
         for day in dates:
             destination = output_dir / f'discord-{day}.jsonl'
-            descriptor, temporary = tempfile.mkstemp(prefix='.discord-', dir=output_dir)
-            try:
-                with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
-                    for row in self.connection.execute(
-                            'SELECT envelope_json FROM collected_items WHERE collected_date=? '
-                            'ORDER BY item_uid', (day,)):
-                        stream.write(row[0] + '\n')
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temporary, destination)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+            existing = set()
+            if destination.exists():
+                with destination.open('rb+') as stream:
+                    while True:
+                        offset = stream.tell()
+                        line = stream.readline()
+                        if not line:
+                            break
+                        if not line.endswith(b'\n'):
+                            stream.truncate(offset)
+                            break
+                        existing.add(json.loads(line)['item_uid'])
+            descriptor = os.open(destination, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+            with os.fdopen(descriptor, 'ab') as stream:
+                for row in self.connection.execute(
+                        'SELECT item_uid,envelope_json FROM collected_items WHERE collected_date=? '
+                        'ORDER BY rowid', (day,)):
+                    if row[0] not in existing:
+                        stream.write(row[1].encode('utf-8') + b'\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            if os.name != 'nt':
+                destination.chmod(0o600)
             written.append(destination)
         return written
 
 
-def collect(settings: CollectSettings, config: Optional[ConfigManager] = None) -> dict:
+def collect(settings: CollectSettings, config: Optional[ConfigManager] = None,
+            unattended: bool = False) -> dict:
     """Collect configured channels with per-channel DCE message-ID cursors."""
     config = config or ConfigManager()
     account = settings.account or config.active_account
@@ -269,7 +279,11 @@ def collect(settings: CollectSettings, config: Optional[ConfigManager] = None) -
     token = config.get_token() if account == config.active_account else config.get_account_token(account)
     if not token:
         raise ValueError(f'계정 {account}의 토큰이 없습니다. 먼저 accounts --add를 실행하세요.')
-    if not config.get_dce_path():
+    if unattended:
+        if not is_verified_install(config):
+            raise RuntimeError('무인 수집에는 사전 설치·검증된 DCE가 필요합니다. '
+                               '사용자 세션에서 collect를 한 번 직접 실행하세요.')
+    else:
         install_latest(config)
     settings.raw_dir.mkdir(parents=True, exist_ok=True)
     if os.name != 'nt':

@@ -269,7 +269,7 @@ discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --sinc
 discord-exporter collect --since-last --config ~/.discord-exporter/collect.json
 ```
 
-상대 경로는 설정 파일의 폴더를 기준으로 합니다. 결과는 UTC 날짜별 `out/discord-YYYY-MM-DD.jsonl`이며 원본 DCE JSON은 `raw/`에 보존됩니다. 봉투는 `item_uid=discord:<채널ID>:<메시지ID>`, `channel_type=messenger`, `platform=discord`, 해시한 `author_ref`, 원문 위치 `raw_ref`와 나머지 공통 필드를 담습니다. 같은 메시지를 다시 받아도 JSONL에 중복 줄이 생기지 않습니다. 노트북 예약 실행은 [systemd 사용자 타이머 예시](docs/collect-systemd.md)를 참조하세요.
+상대 경로는 설정 파일의 폴더를 기준으로 합니다. 결과는 수집한 UTC 날짜별 `out/discord-YYYY-MM-DD.jsonl`이며 원본 DCE JSON은 `raw/`에 보존됩니다. 봉투는 `item_uid=discord:<채널ID>:<메시지ID>`, `channel_type=messenger`, `platform=discord`, 해시한 `author_ref`, 원문 위치 `raw_ref`와 나머지 공통 필드를 담습니다. 같은 메시지를 다시 받아도 JSONL에 중복 줄이 생기지 않습니다. 새 항목만 파일 끝에 추가하므로 파일별 완전한 줄 뒤의 바이트 오프셋에서 이어 읽을 수 있습니다. 노트북 예약 실행은 [systemd 사용자 타이머 예시](docs/collect-systemd.md)를 참조하세요.
 
 ### SQLite 증분 동기화
 

@@ -236,7 +236,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     """Collect configured channels into date-partitioned signal-hub JSONL."""
     try:
         settings = load_settings(Path(args.config))
-        result = collect(settings)
+        result = collect(settings, unattended=args.unattended)
     except (ValueError, OSError, RuntimeError) as exc:
         print_error(str(exc))
         return 1
@@ -671,6 +671,10 @@ def create_parser() -> argparse.ArgumentParser:
     collect_parser.add_argument(
         '--since-last', action='store_true',
         help='채널별 마지막 메시지 이후만 수집 (collect의 기본 동작)',
+    )
+    collect_parser.add_argument(
+        '--unattended', action='store_true',
+        help='예약 실행: 사전 설치·검증된 DCE만 사용하고 자동 다운로드하지 않음',
     )
     collect_parser.set_defaults(func=cmd_collect)
 

@@ -18,8 +18,41 @@ ARCHIVE_SHA256 = {
     "DiscordChatExporter.Cli.win-x64.zip": "9f6706f6311f1387bc29d536e951d6c758716a57f59a2f2ce1718616ea6574b1",
     "DiscordChatExporter.Cli.osx-arm64.zip": "623f9d2dce568e17a46b8fbd366a18dca49803d386216f4ba24507d2c000fee9",
     "DiscordChatExporter.Cli.osx-x64.zip": "91b4eae3525df85d084969004f3a287edad4eeaafd664e4869b26bb8422e2e88",
+    "DiscordChatExporter.Cli.linux-x64.zip": "3e253e28ec7ea034b2201443fa84571142945299296541ecbe196ffceef8bc3c",
 }
 MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
+
+
+def _managed_executable(config) -> Path:
+    name = asset_name()
+    folder = config.get_config_path() / 'dce' / DCE_VERSION / name.removesuffix('.zip')
+    filename = 'DiscordChatExporter.Cli.exe' if os.name == 'nt' else 'DiscordChatExporter.Cli'
+    return folder / filename
+
+
+def _record_executable_digest(executable: Path) -> None:
+    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    marker = executable.parent / '.executable.sha256'
+    marker.write_text(digest + '\n', encoding='ascii')
+    if os.name != 'nt':
+        marker.chmod(0o600)
+
+
+def is_verified_install(config) -> bool:
+    """Accept unattended runs only with an unchanged managed pinned DCE."""
+    selected = config.get_dce_path()
+    if not selected:
+        return False
+    try:
+        executable = _managed_executable(config)
+        if Path(selected).resolve() != executable.resolve() or not executable.is_file():
+            return False
+        marker = executable.parent / '.executable.sha256'
+        expected = marker.read_text(encoding='ascii').strip()
+        actual = hashlib.sha256(executable.read_bytes()).hexdigest()
+        return len(expected) == 64 and actual == expected
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def asset_name() -> str:
@@ -31,6 +64,8 @@ def asset_name() -> str:
         target = "osx-arm64"
     elif system == "Darwin" and machine in ("x86_64", "amd64"):
         target = "osx-x64"
+    elif system == "Linux" and machine in ("x86_64", "amd64"):
+        target = "linux-x64"
     else:
         raise RuntimeError(f"지원하지 않는 운영체제/CPU: {system} {machine}")
     return f"DiscordChatExporter.Cli.{target}.zip"
@@ -40,6 +75,14 @@ def install_latest(config) -> str:
     """Install the audited DCE release, verifying its archive before extraction."""
     existing = config.get_dce_path()
     if existing:
+        try:
+            managed = _managed_executable(config)
+            if Path(existing).resolve() == managed.resolve() and managed.is_file():
+                marker = managed.parent / '.executable.sha256'
+                if not marker.exists():
+                    _record_executable_digest(managed)
+        except (OSError, RuntimeError, ValueError):
+            pass
         return existing
 
     name = asset_name()
@@ -51,6 +94,8 @@ def install_latest(config) -> str:
     target_dir = config_dir / "dce" / DCE_VERSION / name.removesuffix(".zip")
     executable = target_dir / ("DiscordChatExporter.Cli.exe" if os.name == "nt" else "DiscordChatExporter.Cli")
     if executable.is_file():
+        if not (target_dir / '.executable.sha256').exists():
+            _record_executable_digest(executable)
         config.set_dce_path(str(executable))
         return str(executable)
 
@@ -88,4 +133,5 @@ def install_latest(config) -> str:
         shutil.move(str(extracted), str(target_dir))
 
     config.set_dce_path(str(executable))
+    _record_executable_digest(executable)
     return str(executable)
