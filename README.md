@@ -8,6 +8,10 @@
 
 Mac에서 “확인되지 않은 개발자” 경고가 나오면 앱을 우클릭해 **열기**를 선택하세요.
 
+앱 본문은 Pretendard가 설치되어 있으면 사용하고, 없으면 Apple SD Gothic Neo → Noto Sans KR → 시스템 기본 글꼴 순으로 표시합니다. 글꼴 파일은 실행 패키지에 묶지 않습니다.
+
+가상 데이터로 촬영한 화면: [첫 화면](docs/screenshots/first-screen.png) · [정보(About)](docs/screenshots/about.png)
+
 ## 개발자 / Developer
 
 만든 사람: [nori00000](https://github.com/nori00000) · 해커팜(Hacker Farm) · [sociai.org](https://sociai.org). 해커팜은 농장에서 AI·XR 체험 교육을 하는 곳입니다. 프로필에서 다른 공개 저장소도 둘러보세요. 이 도구가 도움이 됐다면 [저장소에 Star](https://github.com/nori00000/discord-downloader)를 부탁드립니다. 버그와 기능 요청은 [Issues](https://github.com/nori00000/discord-downloader/issues)에 남겨주세요.

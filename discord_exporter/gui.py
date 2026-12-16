@@ -15,9 +15,10 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 from typing import Optional
 
-from .brand import DARK, LIGHT, NAME_KO, SERVICE_LINKS
+from .brand import BODY_FONTS, DARK, HEADING_FONTS, LIGHT, NAME_KO, SERVICE_LINKS
 from .config import ConfigManager
 from .core.errors import ErrorCode
 from .dce_install import install_latest
@@ -86,6 +87,11 @@ class DiscordExporterGUI:
         self.root = tk.Tk()
         self.root.title(self.TITLE)
         self.root.minsize(self.MIN_WIDTH, self.MIN_HEIGHT)
+        installed_fonts = set(tkfont.families(self.root))
+        self.body_font = next((name for name in BODY_FONTS if name in installed_fonts),
+                              tkfont.nametofont('TkDefaultFont').actual()['family'])
+        self.heading_font = next((name for name in HEADING_FONTS if name in installed_fonts),
+                                 self.body_font)
         self._dark_mode = tk.BooleanVar(value=False)
         self._apply_theme()
         self._create_menu()
@@ -154,7 +160,10 @@ class DiscordExporterGUI:
         colors = DARK if self._dark_mode.get() else LIGHT
         style = ttk.Style(self.root)
         style.theme_use('clam')
-        style.configure('.', background=colors['background'], foreground=colors['text'])
+        style.configure('.', background=colors['background'], foreground=colors['text'],
+                        font=(self.body_font, 10))
+        for font_name in ('TkDefaultFont', 'TkTextFont', 'TkMenuFont'):
+            tkfont.nametofont(font_name).configure(family=self.body_font)
         style.configure('TFrame', background=colors['background'])
         style.configure('TLabelframe', background=colors['card'],
                         foreground=colors['text'])
@@ -200,7 +209,7 @@ class DiscordExporterGUI:
         dialog.transient(self.root)
         frame = ttk.Frame(dialog, padding=20)
         frame.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(frame, text=NAME_KO, font=('Georgia', 18)).pack(anchor=tk.W)
+        ttk.Label(frame, text=NAME_KO, font=(self.heading_font, 18)).pack(anchor=tk.W)
         ttk.Label(frame, text='Made by nori00000 · 해커팜(Hacker Farm) · sociai.org').pack(
             anchor=tk.W, pady=(8, 12))
         for label, url in SERVICE_LINKS:
@@ -1075,7 +1084,7 @@ class DiscordExporterGUI:
             wrap=tk.WORD,
             background=(DARK if self._dark_mode.get() else LIGHT)['card'],
             foreground=(DARK if self._dark_mode.get() else LIGHT)['text'],
-            font=("Consolas", 10) if os.name == 'nt' else ("Monaco", 10)
+            font=(self.body_font, 10)
         )
         self.txt_log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 

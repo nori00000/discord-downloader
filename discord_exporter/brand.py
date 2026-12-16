@@ -2,6 +2,8 @@
 
 NAME_KO = 'sociai 디스코드 보관함'
 NAME_EN = 'sociai Discord Vault'
+BODY_FONTS = ('Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR')
+HEADING_FONTS = ('Iowan Old Style', 'Georgia')
 
 LIGHT = {
     'background': '#fdfdfb',
