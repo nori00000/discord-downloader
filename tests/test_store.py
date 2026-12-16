@@ -1,6 +1,8 @@
 """SQLite sync state advances only after valid JSON and keeps FTS in sync."""
 
 import json
+import os
+import stat
 
 import pytest
 
@@ -50,3 +52,10 @@ def test_invalid_export_does_not_advance_cursor(tmp_path):
 def test_after_timestamp_overlaps_one_second():
     assert after_timestamp('2026-12-16T08:00:01Z') == '2026-12-16 08:00:00'
     assert after_timestamp(None) is None
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows uses profile ACLs')
+def test_database_is_owner_only(tmp_path):
+    path = tmp_path / 'sync.sqlite3'
+    with SyncStore(path):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
