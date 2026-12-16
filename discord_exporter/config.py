@@ -7,8 +7,11 @@ Tokens are stored locally and never transmitted externally.
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Optional
+
+import keyring
 
 
 class ConfigManager:
@@ -22,12 +25,14 @@ class ConfigManager:
     # Environment variable names
     ENV_TOKEN = "DISCORD_TOKEN"
     ENV_DCE_PATH = "DCE_PATH"
+    KEYRING_SERVICE = "discord-downloader"
 
     def __init__(self):
         self._config_dir = self._get_config_dir()
         self._config_file = self._config_dir / self.CONFIG_FILE_NAME
         self._env_file = self._config_dir / self.ENV_FILE_NAME
         self._config: dict[str, Any] = {}
+        self._session_token: Optional[str] = None
         self._load_config()
 
     def _get_config_dir(self) -> Path:
@@ -96,8 +101,6 @@ class ConfigManager:
         self._ensure_config_dir()
         lines = []
 
-        if 'token' in self._config:
-            lines.append(f'{self.ENV_TOKEN}="{self._config["token"]}"')
         if 'dce_path' in self._config:
             lines.append(f'{self.ENV_DCE_PATH}="{self._config["dce_path"]}"')
 
@@ -137,8 +140,71 @@ class ConfigManager:
         env_token = os.environ.get(self.ENV_TOKEN)
         if env_token:
             return env_token
+        if self._session_token:
+            return self._session_token
+        return self.get_account_token(self.active_account)
 
-        return self._config.get('token')
+    @property
+    def active_account(self) -> str:
+        return self._config.get('active_account', 'default')
+
+    @staticmethod
+    def _validate_account(name: str) -> str:
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,31}', name):
+            raise ValueError("계정 이름은 영문·숫자로 시작하고 영문·숫자·_·-만 사용할 수 있습니다.")
+        return name
+
+    def list_accounts(self) -> list[str]:
+        accounts = self._config.get('accounts', [])
+        if self._config.get('token') and 'default' not in accounts:
+            return ['default', *accounts]
+        return list(accounts)
+
+    def get_account_token(self, name: str) -> Optional[str]:
+        name = self._validate_account(name)
+        try:
+            token = keyring.get_password(self.KEYRING_SERVICE, name)
+        except Exception:
+            token = None
+        if token:
+            return token
+
+        # Existing installations may still have a token in config.json/.env.
+        # Migrate it only after the keychain confirms a successful write.
+        legacy = self._config.get('token') if name == 'default' else None
+        if legacy:
+            try:
+                self.set_account_token('default', legacy)
+            except RuntimeError:
+                return legacy
+            return legacy
+        return None
+
+    def set_account_token(self, name: str, token: str) -> None:
+        name = self._validate_account(name)
+        if not token.strip():
+            raise ValueError("토큰이 비어 있습니다.")
+        try:
+            keyring.set_password(self.KEYRING_SERVICE, name, token)
+        except Exception as exc:
+            raise RuntimeError("운영체제 키체인에 토큰을 저장할 수 없습니다.") from exc
+        accounts = self.list_accounts()
+        if name not in accounts:
+            accounts.append(name)
+        self._config['accounts'] = accounts
+        self._config.pop('token', None)
+        self._save_config()
+        self._save_env_file()
+        if name == self.active_account:
+            self._session_token = token
+
+    def set_active_account(self, name: str) -> None:
+        name = self._validate_account(name)
+        if name not in self.list_accounts():
+            raise ValueError(f"등록되지 않은 계정: {name}")
+        self._config['active_account'] = name
+        self._session_token = None
+        self._save_config()
 
     def set_token(self, token: str) -> None:
         """
@@ -147,9 +213,7 @@ class ConfigManager:
         Args:
             token: The Discord token to save.
         """
-        self._config['token'] = token
-        self._save_config()
-        self._save_env_file()
+        self.set_account_token(self.active_account, token)
 
     def get_dce_path(self) -> Optional[str]:
         """

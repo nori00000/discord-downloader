@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+import keyring
 import pytest
 
 # Make the package importable without needing editable install
@@ -24,6 +25,10 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     monkeypatch.delenv("DISCORD_TOKEN", raising=False)
     monkeypatch.delenv("DCE_PATH", raising=False)
+    credentials = {}
+    monkeypatch.setattr(keyring, "get_password", lambda service, account: credentials.get((service, account)))
+    monkeypatch.setattr(keyring, "set_password", lambda service, account, token:
+                        credentials.__setitem__((service, account), token))
     return fake_home
 
 

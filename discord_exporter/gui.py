@@ -2131,7 +2131,11 @@ class TokenDialog:
     def _verification_succeeded(self, token: str, count: int):
         if not self.top.winfo_exists():
             return
-        self.config.set_token(token)
+        try:
+            self.config.set_token(token)
+        except RuntimeError as exc:
+            self._verification_failed(str(exc), ErrorCode.IO)
+            return
         self.was_saved = True
         messagebox.showinfo("토큰 확인", f"로그인됨: 서버 {count}개", parent=self.top)
         self.top.destroy()
