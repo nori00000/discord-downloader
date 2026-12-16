@@ -1,5 +1,13 @@
 # Discord Exporter
 
+## 일반 사용자: 3단계로 시작
+
+1. [최신 릴리스](https://github.com/nori00000/discord-downloader/releases/latest)에서 내 운영체제 파일을 받습니다. Windows x64는 `.exe`, macOS Apple Silicon은 `macos-arm64.zip`, Intel Mac은 `macos-x64.zip`입니다.
+2. Windows는 `.exe`를 더블클릭하고, Mac은 ZIP을 풀어 `DiscordExporter.app`을 엽니다. 처음 실행할 때 DCE가 자동으로 설치되므로 인터넷 연결이 필요합니다.
+3. GUI의 **토큰 설정**을 눌러 Discord 토큰을 넣고 내보냅니다. 토큰은 Discord에서 개발자 도구(F12, Mac은 Cmd+Option+I) → Network → 채널 클릭 → `messages` 요청 → Headers의 `authorization` 값에서 얻을 수 있습니다. 토큰을 다른 사람에게 보내지 마세요.
+
+Mac에서 “확인되지 않은 개발자” 경고가 나오면 앱을 우클릭해 **열기**를 선택하세요.
+
 > **한눈에 / At a glance**
 >
 > A cross-platform CLI/GUI wrapper around DiscordChatExporter.Cli for exporting Discord chat logs into local files.
@@ -25,8 +33,7 @@
 
 ## 사전 요구사항
 
-1. **Python 3.9 이상**
-2. **DiscordChatExporter.Cli** - [릴리즈 페이지](https://github.com/Tyrrrz/DiscordChatExporter/releases)에서 다운로드
+아래 소스 설치 방법에만 **Python 3.9 이상**과 [DiscordChatExporter.Cli](https://github.com/Tyrrrz/DiscordChatExporter/releases)가 필요합니다. 위의 실행 패키지는 Python 설치가 필요 없으며 DCE를 첫 실행 때 자동으로 준비합니다.
 
 ### DiscordChatExporter.Cli 다운로드
 
@@ -81,7 +88,7 @@ pip install .
 
 ## 초기 설정
 
-처음 사용 시 Discord 토큰과 DCE 경로를 설정해야 합니다.
+소스 설치에서는 처음 사용 시 Discord 토큰과 DCE 경로를 설정할 수 있습니다. 릴리스 실행 패키지에서는 DCE 경로가 자동 설정됩니다.
 
 ```bash
 discord-exporter setup
@@ -141,7 +148,7 @@ discord-exporter-gui
 
 1. **초기 설정** (최초 1회)
    - 상태바에서 "토큰 설정" 클릭 → Discord 토큰 입력
-   - "찾아보기" 클릭 → DiscordChatExporter.Cli 파일 선택
+   - DCE는 처음 실행할 때 자동으로 준비됩니다. 자동 준비에 실패할 때만 "찾아보기"로 파일을 선택합니다.
 
 2. **내보내기 실행**
    - Discord 채널 URL을 상단 URL 필드에 붙여넣기 → 서버/채널/스레드 ID 자동 분석
@@ -319,8 +326,8 @@ discord-exporter setup
 토큰 처리는 가능한 한 보수적으로 설계되어 있습니다:
 
 - **로컬 저장 전용.** 토큰은 `~/.discord-exporter/{config.json, .env}`에만
-  기록되며, 외부 서비스로 전송되는 일은 없습니다. 네트워크 호출은 전부 DCE
-  서브프로세스를 통해서만 발생합니다.
+  기록됩니다. 첫 실행 때 DCE 파일을 받기 위해 GitHub에 연결하며, 이 요청에는
+  Discord 토큰을 보내지 않습니다. Discord 내보내기 요청은 DCE가 처리합니다.
 - **`chmod 0600` 자동 적용.** 설정 파일은 저장 즉시 소유자만 읽고 쓸 수 있게
   권한이 조여지며, 이전 버전에서 만들어진 world-readable 파일은 `ConfigManager`
   생성 시점에 자동으로 마이그레이션됩니다. (Windows에서는 POSIX 퍼미션 대신
