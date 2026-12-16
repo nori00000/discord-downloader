@@ -227,6 +227,15 @@ discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --form
 
 한 채널이 실패해도 나머지를 계속 처리하며 `[현재/전체]` 진행을 표시합니다.
 
+### SQLite 증분 동기화
+
+```bash
+discord-exporter sync -c 123456789012345678 -c 123456789012345679
+discord-exporter sync -c 123456789012345678 --account second
+```
+
+서버 채널과 DM 채널 ID를 함께 지정할 수 있습니다. 채널별 마지막 메시지 시각을 `~/.discord-exporter/sync.sqlite3`에 기록하고 다음 실행에서는 그 시각부터 다시 가져옵니다. 중복 메시지는 ID로 합치며, 내용은 로컬 SQLite와 FTS5 검색 색인에 저장됩니다.
+
 ### DM 전체 내보내기
 
 ```bash
