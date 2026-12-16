@@ -188,6 +188,32 @@ class TestExportChannelRequiresChannelId:
             ex.export_channel(ExportOptions())
 
 
+def test_default_html_returns_actual_dce_filename(tmp_path, monkeypatch):
+    """A %C template must never be reported as the saved file."""
+    runner = tmp_path / "fake_dce.py"
+    runner.write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "template = Path(sys.argv[sys.argv.index('-o') + 1])\n"
+        "(template.parent / 'general.html').write_text('exported')\n"
+    )
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    (output_dir / "old.html").write_text("do not select")
+    ex = _make_exporter(Path(sys.executable))
+    build_command = ex._build_command
+
+    def build_runner_command(subcommand, options):
+        return [str(Path(sys.executable)), str(runner), *build_command(subcommand, options)[1:]]
+
+    monkeypatch.setattr(ex, "_build_command", build_runner_command)
+    result = ex.export_channel(ExportOptions(
+        channel_id="123456789012345678", export_format=ExportFormat.HTML_DARK,
+        output_dir=output_dir,
+    ))
+    assert result == output_dir / "general.html"
+
+
 class TestExportChannelMarkdown:
     def test_default_output_ignores_preexisting_future_json(self, tmp_path, monkeypatch):
         """Only convert and delete the JSON artifact created by this DCE run."""

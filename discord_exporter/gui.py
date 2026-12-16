@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
 from .config import ConfigManager
+from .dce_install import install_latest
 from .exporter import (
     DCENotFoundError,
     Exporter,
@@ -107,6 +108,12 @@ class DiscordExporterGUI:
 
         # Start queue polling
         self._poll_log_queue()
+
+        # Keep the window responsive while preparing DCE on first launch.
+        self._dce_preparing = not bool(self.config.get_dce_path())
+        if self._dce_preparing:
+            self._log("DCE를 자동으로 준비하는 중입니다. 인터넷 연결이 필요합니다.")
+            threading.Thread(target=self._prepare_dce, daemon=True).start()
 
         # Save settings on close
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -1214,7 +1221,15 @@ class DiscordExporterGUI:
                     self._log_event(item)
                 elif isinstance(item, dict):
                     # Handle completion/error/cancelled signals
-                    if item.get("type") == "complete":
+                    if item.get("type") == "dce_ready":
+                        self._dce_preparing = False
+                        self._update_status_bar()
+                        self._log("DCE 준비 완료", "SUCCESS")
+                    elif item.get("type") == "dce_error":
+                        self._dce_preparing = False
+                        self._log(item["error"], "ERROR")
+                        self.lbl_dce_status.config(text="준비 실패 · 다시 실행하거나 찾아보기", foreground="red")
+                    elif item.get("type") == "complete":
                         self._on_export_complete(item.get("path"))
                     elif item.get("type") == "batch_complete":
                         self._on_batch_export_complete(
@@ -1234,6 +1249,14 @@ class DiscordExporterGUI:
 
         # Schedule next poll
         self.root.after(self.QUEUE_POLL_MS, self._poll_log_queue)
+
+    def _prepare_dce(self):
+        try:
+            install_latest(self.config)
+            self.log_queue.put({"type": "dce_ready"})
+        except Exception as exc:
+            message = sanitize_error_message(str(exc), self.config.get_token())
+            self.log_queue.put({"type": "dce_error", "error": f"DCE 자동 준비 실패: {message}"})
 
     # =========================================================================
     # Button Handlers
@@ -1321,6 +1344,9 @@ class DiscordExporterGUI:
     def _on_export(self):
         """Handle export button click."""
         if self.is_running:
+            return
+        if self._dce_preparing:
+            self._log("DCE 준비가 끝나면 내보내기를 다시 실행하세요.", "WARNING")
             return
 
         # Step 1: Check token - prompt if missing

@@ -481,7 +481,9 @@ class Exporter:
         # Check if Markdown conversion is needed
         is_markdown = options.export_format == ExportFormat.MARKDOWN
         uses_default_markdown_path = is_markdown and not options.output_path
+        uses_default_output_path = not options.output_path
         existing_json_paths: set[Path] = set()
+        existing_output_files: dict[Path, tuple[int, int]] = {}
 
         # Use DCE's naming pattern for readable filenames
         # %C = channel name, which includes thread/forum post titles
@@ -509,6 +511,12 @@ class Exporter:
             # after the fact; leaving it out of this run's candidates still
             # prevents this post-processing step from deleting it.
             existing_json_paths = set(output_dir.glob("*.json"))
+        elif uses_default_output_path:
+            extension = options.export_format.get_extension()
+            existing_output_files = {
+                path: (path.stat().st_mtime_ns, path.stat().st_size)
+                for path in output_dir.glob(f"*{extension}") if path.is_file()
+            }
 
         callback(LogEvent(
             level=LogLevel.INFO,
@@ -548,6 +556,18 @@ class Exporter:
 
         # Convert JSON to Markdown if needed
         final_path = options.output_path
+        if uses_default_output_path and not is_markdown:
+            extension = options.export_format.get_extension()
+            created_files = [
+                path for path in output_dir.glob(f"*{extension}")
+                if path.is_file() and (
+                    path not in existing_output_files or
+                    (path.stat().st_mtime_ns, path.stat().st_size) != existing_output_files[path]
+                )
+            ]
+            if len(created_files) != 1:
+                raise ExportError("DCE가 생성한 내보내기 파일을 하나로 확인할 수 없습니다.")
+            final_path = created_files[0]
         if is_markdown:
             if uses_default_markdown_path:
                 # Only consider files which appeared during this DCE run.
