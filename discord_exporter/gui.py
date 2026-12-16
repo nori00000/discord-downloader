@@ -2033,7 +2033,7 @@ class TokenDialog:
         self.top.grab_set()
 
         # Center on parent
-        self.top.geometry("560x300")
+        self.top.geometry("560x335")
 
         self._create_widgets()
 
@@ -2044,11 +2044,21 @@ class TokenDialog:
         # Current status (masked!)
         current_token = self.config.get_token()
         if current_token:
-            status_text = f"현재 토큰: {self.config.mask_token(current_token)}"
+            kind = "봇" if self.config.get_token_type() == 'bot' else "사용자"
+            status_text = f"현재 토큰 ({kind}): 설정됨"
         else:
             status_text = "현재 토큰: 미설정"
 
         ttk.Label(frame, text=status_text).pack(anchor=tk.W)
+
+        self.token_type = tk.StringVar(value=self.config.get_token_type())
+        kind_frame = ttk.Frame(frame)
+        kind_frame.pack(anchor=tk.W, pady=(7, 0))
+        ttk.Label(kind_frame, text="토큰 종류:").pack(side=tk.LEFT)
+        ttk.Radiobutton(kind_frame, text="사용자", variable=self.token_type,
+                        value='user').pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Radiobutton(kind_frame, text="봇", variable=self.token_type,
+                        value='bot').pack(side=tk.LEFT, padx=(8, 0))
 
         # Help text for first-time users
         help_text = "Discord 웹 브라우저에서만 아래 순서로 확인하세요 (데스크톱 앱 제외)."
@@ -2065,6 +2075,19 @@ class TokenDialog:
             guide.create_text((left + right) // 2, 32, text=label, width=145)
         guide.create_text(175, 32, text="→")
         guide.create_text(360, 32, text="→")
+
+        def update_guide(*_):
+            if self.token_type.get() == 'bot':
+                help_label.config(text="봇 토큰: Discord Developer Portal에서 발급하고 서버에 봇을 초대하세요.")
+                guide.pack_forget()
+                self.top.geometry('560x260')
+            else:
+                help_label.config(text=help_text)
+                guide.pack(fill=tk.X, pady=(5, 0))
+                self.top.geometry('560x335')
+
+        self.token_type.trace_add('write', update_guide)
+        update_guide()
 
         # New token entry (masked!)
         ttk.Label(frame, text="새 토큰:").pack(anchor=tk.W, pady=(10, 0))
@@ -2121,12 +2144,13 @@ class TokenDialog:
 
         self.btn_save.config(state=tk.DISABLED)
         self.lbl_validation.config(text="토큰 확인 중...", foreground="gray")
+        token_type = self.token_type.get()
 
         def verify():
             try:
                 if not self.config.get_dce_path():
                     install_latest(self.config)
-                exporter = Exporter(self.config)
+                exporter = Exporter(self.config, token_type=token_type)
                 exporter._token = token
                 guilds = exporter.list_guilds()
                 count = sum(bool(re.match(r'^\s*\d{17,20}\s*\|', line))
@@ -2140,7 +2164,7 @@ class TokenDialog:
                 safe = sanitize_error_message(str(exc), token)
                 self.parent.after(0, lambda: self._verification_failed(safe, ErrorCode.UNKNOWN))
                 return
-            self.parent.after(0, lambda: self._verification_succeeded(token, count))
+            self.parent.after(0, lambda: self._verification_succeeded(token, count, token_type))
 
         threading.Thread(target=verify, daemon=True).start()
 
@@ -2154,11 +2178,11 @@ class TokenDialog:
             self.lbl_validation.config(text="확인 실패: 네트워크와 DCE 상태를 확인하세요.", foreground="red")
         messagebox.showerror("토큰 확인 실패", message, parent=self.top)
 
-    def _verification_succeeded(self, token: str, count: int):
+    def _verification_succeeded(self, token: str, count: int, token_type: str):
         if not self.top.winfo_exists():
             return
         try:
-            self.config.set_token(token)
+            self.config.set_token(token, token_type)
         except RuntimeError as exc:
             self._verification_failed(str(exc), ErrorCode.IO)
             return

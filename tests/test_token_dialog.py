@@ -22,8 +22,8 @@ def _dialog(monkeypatch, exporter_class):
         def get_dce_path(self):
             return '/fake/dce'
 
-        def set_token(self, token):
-            saved.append(token)
+        def set_token(self, token, token_type='user'):
+            saved.append((token, token_type))
 
     class Parent:
         def after(self, delay, callback):
@@ -41,6 +41,7 @@ def _dialog(monkeypatch, exporter_class):
     dialog.parent = Parent()
     dialog.top = Top()
     dialog.ent_token = type('Entry', (), {'get': lambda self: 'authorization: "sample-token"'})()
+    dialog.token_type = type('Kind', (), {'get': lambda self: 'user'})()
     dialog.btn_save = Widget()
     dialog.lbl_validation = Widget()
     dialog.was_saved = False
@@ -61,7 +62,7 @@ def _dialog(monkeypatch, exporter_class):
 
 def test_valid_token_is_saved_after_guilds(monkeypatch):
     class FakeExporter:
-        def __init__(self, config):
+        def __init__(self, config, token_type=None):
             pass
 
         def list_guilds(self):
@@ -69,14 +70,14 @@ def test_valid_token_is_saved_after_guilds(monkeypatch):
 
     dialog, saved, events = _dialog(monkeypatch, FakeExporter)
     dialog._on_save()
-    assert saved == ['sample-token']
+    assert saved == [('sample-token', 'user')]
     assert dialog.was_saved
     assert ('토큰 확인', '로그인됨: 서버 1개') in events
 
 
 def test_auth_failure_keeps_dialog_and_does_not_save(monkeypatch):
     class FakeExporter:
-        def __init__(self, config):
+        def __init__(self, config, token_type=None):
             pass
 
         def list_guilds(self):
@@ -87,3 +88,20 @@ def test_auth_failure_keeps_dialog_and_does_not_save(monkeypatch):
     assert saved == []
     assert not dialog.was_saved
     assert 'destroyed' not in events
+
+
+def test_bot_choice_is_used_for_validation_and_saved(monkeypatch):
+    kinds = []
+
+    class FakeExporter:
+        def __init__(self, config, token_type=None):
+            kinds.append(token_type)
+
+        def list_guilds(self):
+            return ''
+
+    dialog, saved, _ = _dialog(monkeypatch, FakeExporter)
+    dialog.token_type = type('Kind', (), {'get': lambda self: 'bot'})()
+    dialog._on_save()
+    assert kinds == ['bot']
+    assert saved == [('sample-token', 'bot')]

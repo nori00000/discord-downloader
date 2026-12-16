@@ -160,6 +160,11 @@ class ConfigManager:
             return ['default', *accounts]
         return list(accounts)
 
+    def get_token_type(self, account: Optional[str] = None) -> str:
+        """Return the selected credential kind without reading the secret."""
+        name = account or self.active_account
+        return self._config.get('account_types', {}).get(name, 'user')
+
     def get_account_token(self, name: str) -> Optional[str]:
         name = self._validate_account(name)
         try:
@@ -180,8 +185,10 @@ class ConfigManager:
             return legacy
         return None
 
-    def set_account_token(self, name: str, token: str) -> None:
+    def set_account_token(self, name: str, token: str, token_type: str = 'user') -> None:
         name = self._validate_account(name)
+        if token_type not in ('user', 'bot'):
+            raise ValueError('토큰 종류는 user 또는 bot이어야 합니다.')
         if not token.strip():
             raise ValueError("토큰이 비어 있습니다.")
         try:
@@ -192,6 +199,7 @@ class ConfigManager:
         if name not in accounts:
             accounts.append(name)
         self._config['accounts'] = accounts
+        self._config.setdefault('account_types', {})[name] = token_type
         self._config.pop('token', None)
         self._save_config()
         self._save_env_file()
@@ -206,14 +214,14 @@ class ConfigManager:
         self._session_token = None
         self._save_config()
 
-    def set_token(self, token: str) -> None:
+    def set_token(self, token: str, token_type: str = 'user') -> None:
         """
         Save the Discord token to configuration.
 
         Args:
             token: The Discord token to save.
         """
-        self.set_account_token(self.active_account, token)
+        self.set_account_token(self.active_account, token, token_type)
 
     def get_dce_path(self) -> Optional[str]:
         """

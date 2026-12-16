@@ -112,6 +112,17 @@ def test_keychain_failure_never_writes_token_to_config(isolated_home, monkeypatc
     assert not path.exists() or 'synthetic-token' not in path.read_text()
 
 
+def test_bot_account_type_persists_without_secret_in_config(isolated_home):
+    manager = ConfigManager()
+    manager.set_account_token('archivebot', 'synthetic-bot-token', 'bot')
+    manager.set_active_account('archivebot')
+    reopened = ConfigManager()
+    assert reopened.get_token_type() == 'bot'
+    assert reopened.get_token() == 'synthetic-bot-token'
+    config_text = (isolated_home / '.discord-exporter/config.json').read_text()
+    assert 'synthetic-bot-token' not in config_text
+
+
 # ---------------------------------------------------------------------------
 # Token masking
 # ---------------------------------------------------------------------------

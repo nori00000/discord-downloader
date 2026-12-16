@@ -42,6 +42,17 @@ def _make_exporter(fake_dce: Path, token: str = "t.E.st") -> Exporter:
 # ---------------------------------------------------------------------------
 
 class TestBuildCommand:
+    def test_bot_account_marks_dce_command_without_token_argv(self, fake_dce):
+        config = ConfigManager()
+        config.set_account_token('archivebot', 'synthetic-bot-token', 'bot')
+        config.set_active_account('archivebot')
+        config.set_dce_path(str(fake_dce))
+        exporter = Exporter(config)
+        command = exporter._build_command('export', ExportOptions(channel_id='123'))
+        assert '--bot' in command
+        assert 'synthetic-bot-token' not in command
+        assert exporter._process_options()['env']['DISCORD_TOKEN'] == 'synthetic-bot-token'
+
     def test_channel_export_includes_required_flags(self, fake_dce):
         ex = _make_exporter(fake_dce)
         opts = ExportOptions(
