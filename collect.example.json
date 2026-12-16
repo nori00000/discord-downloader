@@ -1,0 +1,8 @@
+{
+  "account": "archivebot",
+  "token_type": "bot",
+  "channels": [],
+  "output_dir": "out",
+  "raw_dir": "raw",
+  "database": "data/collect.sqlite3"
+}
