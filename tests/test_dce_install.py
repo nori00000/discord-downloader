@@ -40,7 +40,8 @@ def test_first_run_installs_and_reuses_dce(isolated_home, monkeypatch):
 
     calls = []
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, context):
+        assert context.verify_mode != 0
         calls.append(request.full_url)
         data = json.dumps(release).encode() if len(calls) == 1 else archive_bytes.getvalue()
         response = io.BytesIO(data)
@@ -66,7 +67,7 @@ def test_rejects_archive_path_traversal(isolated_home, monkeypatch):
     with zipfile.ZipFile(archive_bytes, "w") as archive:
         archive.writestr("../outside", "no")
     responses = iter([json.dumps(release).encode(), archive_bytes.getvalue()])
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, context):
         response = io.BytesIO(next(responses))
         response.headers = {}
         return response

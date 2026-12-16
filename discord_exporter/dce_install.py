@@ -4,10 +4,13 @@ import json
 import os
 import platform
 import shutil
+import ssl
 import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+
+import certifi
 
 RELEASE_API = "https://api.github.com/repos/Tyrrrz/DiscordChatExporter/releases/latest"
 MAX_ARCHIVE_BYTES = 250 * 1024 * 1024
@@ -35,7 +38,8 @@ def install_latest(config) -> str:
 
     name = asset_name()
     request = urllib.request.Request(RELEASE_API, headers={"User-Agent": "discord-downloader"})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    tls_context = ssl.create_default_context(cafile=certifi.where())
+    with urllib.request.urlopen(request, timeout=30, context=tls_context) as response:
         release = json.load(response)
     asset = next((item for item in release["assets"] if item["name"] == name), None)
     if asset is None:
@@ -54,7 +58,7 @@ def install_latest(config) -> str:
 
     with tempfile.TemporaryDirectory(dir=config_dir) as temporary:
         archive_path = Path(temporary) / name
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "discord-downloader"}), timeout=60) as response, archive_path.open("wb") as output:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "discord-downloader"}), timeout=60, context=tls_context) as response, archive_path.open("wb") as output:
             if int(response.headers.get("Content-Length", "0")) > MAX_ARCHIVE_BYTES:
                 raise RuntimeError("DCE 압축 파일 크기가 허용 범위를 넘었습니다.")
             copied = 0
