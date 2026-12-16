@@ -17,6 +17,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
+from .brand import DARK, LIGHT, NAME_KO, SERVICE_LINKS
 from .config import ConfigManager
 from .core.errors import ErrorCode
 from .dce_install import install_latest
@@ -53,7 +54,7 @@ class DiscordExporterGUI:
     """Main GUI application for Discord Exporter."""
 
     # Application constants
-    TITLE = "Discord Exporter"
+    TITLE = NAME_KO
     MIN_WIDTH = 700
     MIN_HEIGHT = 600
     QUEUE_POLL_MS = 100  # Poll queue every 100ms
@@ -85,6 +86,9 @@ class DiscordExporterGUI:
         self.root = tk.Tk()
         self.root.title(self.TITLE)
         self.root.minsize(self.MIN_WIDTH, self.MIN_HEIGHT)
+        self._dark_mode = tk.BooleanVar(value=False)
+        self._apply_theme()
+        self._create_menu()
 
         # Configuration manager
         self.config = ConfigManager()
@@ -145,11 +149,74 @@ class DiscordExporterGUI:
         self._create_execution_area(main_frame)
         self._create_scrollable_input_area(main_frame)
 
+    def _apply_theme(self):
+        """Apply the same light or dark palette to native Tk and ttk widgets."""
+        colors = DARK if self._dark_mode.get() else LIGHT
+        style = ttk.Style(self.root)
+        style.theme_use('clam')
+        style.configure('.', background=colors['background'], foreground=colors['text'])
+        style.configure('TFrame', background=colors['background'])
+        style.configure('TLabelframe', background=colors['card'],
+                        foreground=colors['text'])
+        style.configure('TLabelframe.Label', background=colors['background'],
+                        foreground=colors['text'])
+        style.configure('TLabel', background=colors['background'], foreground=colors['text'])
+        style.configure('TButton', background=colors['card'], foreground=colors['text'],
+                        padding=4)
+        style.map('TButton', background=[('active', colors['accent'])])
+        style.configure('TEntry', fieldbackground=colors['card'], foreground=colors['text'])
+        style.configure('TCombobox', fieldbackground=colors['card'], foreground=colors['text'])
+        style.configure('Treeview', background=colors['card'], fieldbackground=colors['card'],
+                        foreground=colors['text'])
+        style.configure('Treeview.Heading', background=colors['accent'],
+                        foreground=colors['card'])
+        style.configure('TCheckbutton', background=colors['background'],
+                        foreground=colors['text'])
+        style.configure('TRadiobutton', background=colors['background'],
+                        foreground=colors['text'])
+        style.configure('TScrollbar', background=colors['card'])
+        self.root.configure(background=colors['background'])
+        if hasattr(self, 'txt_log'):
+            self.txt_log.configure(background=colors['card'], foreground=colors['text'],
+                                   insertbackground=colors['text'])
+        if hasattr(self, 'input_canvas'):
+            self.input_canvas.configure(background=colors['background'])
+
+    def _create_menu(self):
+        menu = tk.Menu(self.root)
+        view = tk.Menu(menu, tearoff=False)
+        view.add_checkbutton(label='다크 모드', variable=self._dark_mode,
+                             command=self._apply_theme)
+        menu.add_cascade(label='보기', menu=view)
+        help_menu = tk.Menu(menu, tearoff=False)
+        help_menu.add_command(label='정보 (About)', command=self._show_about)
+        menu.add_cascade(label='도움말', menu=help_menu)
+        self.root.configure(menu=menu)
+
+    def _show_about(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title('정보 · About')
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=20)
+        frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frame, text=NAME_KO, font=('Georgia', 18)).pack(anchor=tk.W)
+        ttk.Label(frame, text='Made by nori00000 · 해커팜(Hacker Farm) · sociai.org').pack(
+            anchor=tk.W, pady=(8, 12))
+        for label, url in SERVICE_LINKS:
+            ttk.Button(frame, text=label, command=lambda link=url: webbrowser.open(link)).pack(
+                anchor=tk.W, fill=tk.X, pady=2)
+        ttk.Button(frame, text='GitHub', command=self._open_repository).pack(
+            anchor=tk.W, fill=tk.X, pady=(12, 2))
+        ttk.Button(frame, text='sociai.org', command=self._open_sociai).pack(
+            anchor=tk.W, fill=tk.X, pady=2)
+
     def _create_scrollable_input_area(self, parent):
         """Keep run/stop controls visible when the settings exceed screen height."""
         container = ttk.Frame(parent)
         container.pack(fill=tk.BOTH, expand=True)
         canvas = tk.Canvas(container, highlightthickness=0, background=self.root.cget('background'))
+        self.input_canvas = canvas
         scrollbar = ttk.Scrollbar(container, orient=tk.VERTICAL, command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -1006,6 +1073,8 @@ class DiscordExporterGUI:
             log_frame,
             height=4,
             wrap=tk.WORD,
+            background=(DARK if self._dark_mode.get() else LIGHT)['card'],
+            foreground=(DARK if self._dark_mode.get() else LIGHT)['text'],
             font=("Consolas", 10) if os.name == 'nt' else ("Monaco", 10)
         )
         self.txt_log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)

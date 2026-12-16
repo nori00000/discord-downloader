@@ -17,13 +17,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            asset: DiscordExporter-windows-x64.exe
+            asset: sociai-Discord-Vault-windows-x64.exe
             kind: windows
           - os: macos-15
-            asset: DiscordExporter-macos-arm64.zip
+            asset: sociai-Discord-Vault-macos-arm64.zip
             kind: mac
           - os: macos-15-intel
-            asset: DiscordExporter-macos-x64.zip
+            asset: sociai-Discord-Vault-macos-x64.zip
             kind: mac
     runs-on: ${{ matrix.os }}
     steps:
@@ -37,17 +37,17 @@ jobs:
         run: python -c "import tkinter, discord_exporter.gui"
       - name: Build Windows GUI
         if: matrix.kind == 'windows'
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name DiscordExporter run_gui.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name "sociai Discord Vault" --icon brand/icon.ico run_gui.py
       - name: Build macOS GUI
         if: matrix.kind == 'mac'
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name DiscordExporter run_gui.py
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name "sociai Discord Vault" --icon brand/icon.icns run_gui.py
       - name: Package Windows executable
         if: matrix.kind == 'windows'
         shell: pwsh
-        run: Copy-Item dist/DiscordExporter.exe "${{ matrix.asset }}"
+        run: Copy-Item "dist/sociai Discord Vault.exe" "${{ matrix.asset }}"
       - name: Package macOS app
         if: matrix.kind == 'mac'
-        run: ditto -c -k --sequesterRsrc --keepParent dist/DiscordExporter.app "${{ matrix.asset }}"
+        run: ditto -c -k --sequesterRsrc --keepParent "dist/sociai Discord Vault.app" "${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: DiscordExporter-*
+          pattern: sociai-Discord-Vault-*
           merge-multiple: true
           path: assets
       - name: Publish GitHub Release
