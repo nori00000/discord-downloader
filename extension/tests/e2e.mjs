@@ -29,6 +29,7 @@ try {
   let worker = context.serviceWorkers()[0]; if (!worker) worker = await context.waitForEvent('serviceworker');
   const id = worker.url().split('/')[2];
   assert.equal(id, 'mbnpgmelnkiihaggcfokoecpgdfffiom');
+  await worker.evaluate(() => chrome.storage.session.set({ bearer: 'fake-test-only', bearerExpiresAt: Date.now() + 3600000 }));
   const fixture = await readFile(path.join(root, 'fixtures/channel.html'), 'utf8');
   await context.route('https://discord.com/channels/123/456*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
   await context.route('https://cdn.discordapp.com/attachments/**', route => route.fulfill({ contentType: 'text/plain', body: 'synthetic attachment\n' }));
@@ -38,7 +39,7 @@ try {
     const body = request.postDataBuffer() || Buffer.alloc(0);
     const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     assert.equal(request.headers().authorization, 'Bearer fake-test-only');
-    if (p.endsWith('/tickets') && request.method() === 'GET') return json({ tickets: [{ ticket_no: 'T-1', remaining: 1, locked: false }] });
+    if (p.endsWith('/tickets') && request.method() === 'GET') return json({ tickets: [{ ticket_no: 'T-1', target_type: null, locked_at: null }] });
     if (p.endsWith('/lock')) { server.locked = true; server.lockCount++; return json({ ok: true }); }
     if (p.endsWith('/uploads') && request.method() === 'POST') { assert.ok(server.locked); server.createCount++; return json({ upload_id: 'U-1' }); }
     if (p.endsWith('/uploads/U-1') && request.method() === 'GET') return json({

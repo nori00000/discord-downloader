@@ -23,10 +23,11 @@ const messages = Array.from({ length: 501 }, (_, i) => ({ id: String(i + 1), dat
   content: '합성 ' + i, author: { display_name: 'A', id: 'u' }, attachments: i === 0 ? [{ filename: 'proof.txt', url: 'https://cdn.discordapp.com/attachments/1/2/proof.txt?ex=old' }] : [] }));
 const snapshot = { guild: { id: '123' }, channel: { id: '456' }, page_url: 'https://discord.com/channels/123/456',
   selector_version: '2026-12-16.2', messages };
+await assert.rejects(() => Upload.client.run(snapshot, 'T1'), /준비 중/);
 const received = { chunks: new Map(), attachments: new Map(), puts: [], locks: 0, creates: 0, completed: null, failSecond: true };
 const api = async (url, options) => {
   const p = new URL(url).pathname, body = options.body || new Uint8Array();
-  if (p.endsWith('/tickets') && options.method === 'GET') return reply(200, { tickets: [{ ticket_no: 'T1', remaining: 1, locked: false }, { ticket_no: 'T2', remaining: 1, locked: false }] });
+  if (p.endsWith('/tickets') && options.method === 'GET') return reply(200, { tickets: [{ ticket_no: 'T1', target_type: null, locked_at: null }, { ticket_no: 'T2', target_type: null, locked_at: null }] });
   if (p.endsWith('/lock')) { received.locks++; return reply(200, {}); }
   if (p.endsWith('/tickets/T1/uploads')) { received.creates++; return reply(200, { upload_id: 'U1' }); }
   if (p.endsWith('/uploads/U1') && options.method === 'GET') return reply(200, {
