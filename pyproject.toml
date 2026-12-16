@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "discord-exporter"
-version = "1.2.0"
+version = "1.2.1"
 description = "A CLI wrapper for DiscordChatExporter.Cli - Export Discord chat logs easily"
 readme = "README.md"
 license = {text = "MIT"}
