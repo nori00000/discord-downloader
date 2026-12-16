@@ -10,9 +10,9 @@ Mac에서 “확인되지 않은 개발자” 경고가 나오면 앱을 우클�
 
 ## 개발자 / Developer
 
-만든 사람: [nori00000](https://github.com/nori00000). 프로필에서 다른 공개 저장소도 둘러보세요. 이 도구가 도움이 됐다면 [저장소에 Star](https://github.com/nori00000/discord-downloader)를 부탁드립니다. 버그와 기능 요청은 [Issues](https://github.com/nori00000/discord-downloader/issues)에 남겨주세요.
+만든 사람: [nori00000](https://github.com/nori00000) · 해커팜(Hacker Farm) · [sociai.org](https://sociai.org). 해커팜은 농장에서 AI·XR 체험 교육을 하는 곳입니다. 프로필에서 다른 공개 저장소도 둘러보세요. 이 도구가 도움이 됐다면 [저장소에 Star](https://github.com/nori00000/discord-downloader)를 부탁드립니다. 버그와 기능 요청은 [Issues](https://github.com/nori00000/discord-downloader/issues)에 남겨주세요.
 
-Made by [nori00000](https://github.com/nori00000). Explore the developer's other public repositories on their profile. If this tool helped, please [Star the repository](https://github.com/nori00000/discord-downloader). Report bugs and request features in [Issues](https://github.com/nori00000/discord-downloader/issues).
+Made by [nori00000](https://github.com/nori00000) · Hacker Farm · [sociai.org](https://sociai.org). Hacker Farm provides hands-on AI and XR education on a farm. Explore the developer's other public repositories on their profile. If this tool helped, please [Star the repository](https://github.com/nori00000/discord-downloader). Report bugs and request features in [Issues](https://github.com/nori00000/discord-downloader/issues).
 
 > **한눈에 / At a glance**
 >

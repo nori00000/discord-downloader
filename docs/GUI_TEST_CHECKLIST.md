@@ -10,6 +10,8 @@
 
 - [ ] 메인 창 아래 `Made by nori00000 · GitHub` 버튼이 보인다.
 - [ ] 버튼을 누르면 `https://github.com/nori00000/discord-downloader`가 열린다.
+- [ ] 같은 줄에 `해커팜(Hacker Farm)`과 `sociai.org` 버튼이 보인다.
+- [ ] `sociai.org` 버튼을 누르면 `https://sociai.org`가 열린다.
 
 ## 테스트 환경 준비
 
