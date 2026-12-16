@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__
+from .collect import collect, load_settings
 from .config import ConfigManager
 from .dce_install import install_latest
 from .exporter import (
@@ -229,6 +230,23 @@ def cmd_sync(args: argparse.Namespace) -> int:
     except (ValueError, RuntimeError, OSError) as exc:
         print_error(sanitize_error_message(str(exc), token if 'token' in locals() else None))
         return 1
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    """Collect configured channels into date-partitioned signal-hub JSONL."""
+    try:
+        settings = load_settings(Path(args.config))
+        result = collect(settings)
+    except (ValueError, OSError, RuntimeError) as exc:
+        print_error(str(exc))
+        return 1
+    print(json.dumps({
+        'new_items': result['new_items'],
+        'completed_channels': len(result['completed']),
+        'failed_channels': result['failed'],
+        'paths': [str(path) for path in result['paths']],
+    }, ensure_ascii=False))
+    return 1 if result['failed'] else 0
 
 
 def exporter_for_args(config: ConfigManager, args: argparse.Namespace) -> Exporter:
@@ -642,6 +660,19 @@ def create_parser() -> argparse.ArgumentParser:
     sync_parser.add_argument('--token-type', choices=['user', 'bot'],
                              help='이번 동기화에 사용할 토큰 종류')
     sync_parser.set_defaults(func=cmd_sync)
+
+    collect_parser = subparsers.add_parser(
+        'collect', help='설정된 Discord 채널을 증분 수집해 공통 봉투 JSONL 생성',
+    )
+    collect_parser.add_argument(
+        '--config', default=str(Path.home() / '.discord-exporter' / 'collect.json'),
+        help='채널·출력 경로 설정 JSON (기본값: ~/.discord-exporter/collect.json)',
+    )
+    collect_parser.add_argument(
+        '--since-last', action='store_true',
+        help='채널별 마지막 메시지 이후만 수집 (collect의 기본 동작)',
+    )
+    collect_parser.set_defaults(func=cmd_collect)
 
     # Export command
     export_parser = subparsers.add_parser(

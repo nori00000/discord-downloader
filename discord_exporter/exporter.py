@@ -42,6 +42,7 @@ class ExportOptions:
     before: Optional[str] = None
     media: bool = False
     include_threads: Optional[str] = None  # none, active, all
+    utc: bool = False
 
 
 class ExportError(Exception):
@@ -214,6 +215,8 @@ class Exporter:
             cmd.extend(['--after', options.after])
         if options.before:
             cmd.extend(['--before', options.before])
+        if options.utc:
+            cmd.append('--utc')
 
         # Media download
         if options.media:

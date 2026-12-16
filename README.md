@@ -250,6 +250,27 @@ discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --sinc
 
 첫 실행은 전체 JSON을 저장하고, 다음 실행부터 채널별 마지막 메시지 ID 이후만 받습니다. 이 옵션은 JSON 형식으로 고정되며 결과 파일을 덮어쓰지 않습니다. stdout은 기계가 읽을 수 있는 한 줄의 JSON입니다. 필드, 종료 코드, 커서 위치와 DCE JSON 범위는 [CLI JSON 계약](docs/CLI_JSON_CONTRACT.md)을 참조하세요.
 
+### Discord 채널 증분 수집
+
+`collect`는 설정 파일의 채널을 마지막 메시지 ID 이후부터 읽고 signal-hub 공통 봉투 JSONL을 생성합니다. `collect.example.json`을 `~/.discord-exporter/collect.json`으로 복사하고 `channels`에 수집을 허용받은 서버·채널 ID를 넣으세요. 비밀 토큰 값은 이 파일에 넣지 않습니다.
+
+```json
+{
+  "account": "archivebot",
+  "token_type": "bot",
+  "channels": [{"guild_id": "223456789012345678", "channel_id": "123456789012345678"}],
+  "output_dir": "out",
+  "raw_dir": "raw",
+  "database": "data/collect.sqlite3"
+}
+```
+
+```bash
+discord-exporter collect --since-last --config ~/.discord-exporter/collect.json
+```
+
+상대 경로는 설정 파일의 폴더를 기준으로 합니다. 결과는 UTC 날짜별 `out/discord-YYYY-MM-DD.jsonl`이며 원본 DCE JSON은 `raw/`에 보존됩니다. 봉투는 `item_uid=discord:<채널ID>:<메시지ID>`, `channel_type=messenger`, `platform=discord`, 해시한 `author_ref`, 원문 위치 `raw_ref`와 나머지 공통 필드를 담습니다. 같은 메시지를 다시 받아도 JSONL에 중복 줄이 생기지 않습니다. 노트북 예약 실행은 [systemd 사용자 타이머 예시](docs/collect-systemd.md)를 참조하세요.
+
 ### SQLite 증분 동기화
 
 ```bash
