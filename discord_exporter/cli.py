@@ -7,6 +7,7 @@ A cross-platform tool to easily export Discord chat logs.
 
 import argparse
 import getpass
+import json
 import sys
 import tempfile
 from dataclasses import replace
@@ -24,7 +25,7 @@ from .exporter import (
     TokenNotConfiguredError,
 )
 from .jobs import JobEvent, run_channels
-from .store import SyncStore, after_timestamp
+from .store import ExportCursorStore, SyncStore, after_timestamp
 from .utils import (
     ExportFormat,
     parse_date,
@@ -236,10 +237,43 @@ def exporter_for_args(config: ConfigManager, args: argparse.Namespace) -> Export
     return Exporter(config, token_type=token_type) if token_type else Exporter(config)
 
 
+def export_since_last(config: ConfigManager, args: argparse.Namespace,
+                      channel_id: str) -> dict:
+    """Export a JSON delta and commit its message-ID cursor after validation."""
+    if args.after or args.before:
+        raise ValueError('--since-last는 --after/--before와 함께 사용할 수 없습니다.')
+    if args.format and args.format.lower() != 'json':
+        raise ValueError('--since-last는 JSON 형식만 지원합니다.')
+    if not config.get_token():
+        raise TokenNotConfiguredError('토큰이 없습니다. 먼저 setup 또는 accounts --add를 실행하세요.')
+    if not config.get_dce_path():
+        install_latest(config)
+    account = config.active_account
+    token_type = args.token_type or config.get_token_type()
+    options = parse_common_export_options(args)
+    options.channel_id = channel_id
+    options.export_format = ExportFormat.JSON
+    database = config.get_config_path() / 'export-cursors.sqlite3'
+    with ExportCursorStore(database) as store:
+        previous = store.get(account, token_type, channel_id)
+        options.after = previous
+        path = exporter_for_args(config, args).export_channel(options, lambda event: None)
+        result = store.advance_from_json(account, token_type, channel_id, path)
+    return {
+        'schema_version': 1,
+        'channel_id': channel_id,
+        'path': str(path.resolve()),
+        'message_count': result.message_count,
+        'previous_message_id': previous,
+        'last_message_id': result.last_message_id,
+    }
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     """Handle export command."""
     config = ConfigManager()
-    ensure_configured(config)
+    if not args.since_last:
+        ensure_configured(config)
 
     # Determine channel ID
     channel_id: Optional[str] = None
@@ -267,6 +301,15 @@ def cmd_export(args: argparse.Namespace) -> int:
         return 1
     options.channel_id = channel_id
 
+    if args.since_last:
+        try:
+            print(json.dumps(export_since_last(config, args, channel_id), ensure_ascii=False))
+            return 0
+        except (ExportError, DCENotFoundError, TokenNotConfiguredError,
+                ValueError, OSError, RuntimeError) as exc:
+            print_error(sanitize_error_message(str(exc), config.get_token()))
+            return 1
+
     try:
         exporter = exporter_for_args(config, args)
         output_path = exporter.export_channel(options)
@@ -280,13 +323,32 @@ def cmd_export(args: argparse.Namespace) -> int:
 def cmd_export_batch(args: argparse.Namespace) -> int:
     """Run selected channel IDs with the same job runner as the GUI."""
     config = ConfigManager()
-    ensure_configured(config)
+    if not args.since_last:
+        ensure_configured(config)
     try:
         channel_ids = [validate_channel_id(value) for value in args.channel_id]
         options = parse_common_export_options(args)
     except ValueError as exc:
         print_error(str(exc))
         return 1
+
+    if args.since_last:
+        completed_by_channel = {}
+
+        def export_delta(channel_id: str) -> Path:
+            result = export_since_last(config, args, channel_id)
+            completed_by_channel[channel_id] = result
+            return Path(result['path'])
+
+        job = run_channels(channel_ids, export_delta, lambda event: None)
+        completed = [completed_by_channel[channel_id] for channel_id in channel_ids
+                     if channel_id in job.completed]
+        failed = [{'channel_id': channel_id,
+                   'error': sanitize_error_message(str(error), config.get_token())}
+                  for channel_id, error in job.failed.items()]
+        print(json.dumps({'schema_version': 1, 'results': completed, 'failed': failed},
+                         ensure_ascii=False))
+        return 1 if failed else 0
 
     def export(channel_id: str) -> Path:
         exporter = exporter_for_args(config, args)
@@ -457,7 +519,7 @@ def add_common_export_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         '-f', '--format',
-        default='html',
+        default=None,
         help=(
             '출력 형식: ' + ', '.join(CLI_FORMATS) +
             ' (기본값: html, md/obsidian은 Obsidian-friendly Markdown)'
@@ -496,7 +558,7 @@ def parse_common_export_options(args: argparse.Namespace) -> ExportOptions:
         ValueError: If format or date strings are invalid. The caller is
                     responsible for catching and printing the error.
     """
-    export_format = ExportFormat.from_string(args.format)
+    export_format = ExportFormat.from_string(args.format or 'html')
 
     after = parse_date(args.after) if args.after else None
     before = parse_date(args.before) if args.before else None
@@ -596,6 +658,8 @@ def create_parser() -> argparse.ArgumentParser:
         help='Discord 채널 ID'
     )
     add_common_export_args(export_parser)
+    export_parser.add_argument('--since-last', action='store_true',
+                               help='마지막 메시지 ID 이후만 JSON으로 내보내기')
     export_parser.set_defaults(func=cmd_export)
 
     batch_parser = subparsers.add_parser(
@@ -604,6 +668,8 @@ def create_parser() -> argparse.ArgumentParser:
     batch_parser.add_argument('-c', '--channel-id', action='append', required=True,
                               help='채널 ID (여러 번 지정 가능)')
     add_common_export_args(batch_parser)
+    batch_parser.add_argument('--since-last', action='store_true',
+                              help='각 채널의 마지막 메시지 ID 이후만 JSON으로 내보내기')
     batch_parser.set_defaults(func=cmd_export_batch)
 
     # Export guild command

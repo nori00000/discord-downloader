@@ -241,6 +241,15 @@ discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --form
 
 한 채널이 실패해도 나머지를 계속 처리하며 `[현재/전체]` 진행을 표시합니다.
 
+### 마지막 메시지 이후만 JSON으로 내보내기
+
+```bash
+discord-exporter export -c 123456789012345678 --since-last --output-dir ./exports
+discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --since-last --output-dir ./exports
+```
+
+첫 실행은 전체 JSON을 저장하고, 다음 실행부터 채널별 마지막 메시지 ID 이후만 받습니다. 이 옵션은 JSON 형식으로 고정되며 결과 파일을 덮어쓰지 않습니다. stdout은 기계가 읽을 수 있는 한 줄의 JSON입니다. 필드, 종료 코드, 커서 위치와 DCE JSON 범위는 [CLI JSON 계약](docs/CLI_JSON_CONTRACT.md)을 참조하세요.
+
 ### SQLite 증분 동기화
 
 ```bash
