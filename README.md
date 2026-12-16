@@ -139,6 +139,7 @@ $env:DCE_PATH = "C:\Tools\DiscordChatExporter\DiscordChatExporter.Cli.exe"
 ## GUI 사용법
 
 GUI를 사용하면 명령어 없이 시각적으로 Discord 채팅을 내보낼 수 있습니다.
+여러 채널을 선택해 실행하면 채널별 진행 수와 경과 시간이 표시됩니다. 중지하거나 일부 채널이 실패한 뒤 같은 설정으로 다시 실행하면 이미 완료된 파일은 건너뜁니다.
 
 ### GUI 실행
 
@@ -217,6 +218,14 @@ discord-exporter exportguild --guild-id 123456789 --format html
 # URL로 내보내기 (아무 채널 URL)
 discord-exporter exportguild --url "https://discord.com/channels/123456789/987654321"
 ```
+
+### 선택한 여러 채널 내보내기
+
+```bash
+discord-exporter export-batch -c 123456789012345678 -c 123456789012345679 --format md
+```
+
+한 채널이 실패해도 나머지를 계속 처리하며 `[현재/전체]` 진행을 표시합니다.
 
 ### DM 전체 내보내기
 
