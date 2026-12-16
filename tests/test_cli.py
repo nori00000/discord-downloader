@@ -19,7 +19,7 @@ class TestParser:
         assert cli.create_parser() is not None
 
     @pytest.mark.parametrize("command", [
-        "setup", "export", "exportguild", "exportdm",
+        "setup", "export", "export-batch", "exportguild", "exportdm",
         "list-guilds", "list-channels", "list-dm",
     ])
     def test_subcommands_are_registered(self, command):
@@ -31,6 +31,34 @@ class TestParser:
             parser.parse_args([command])
         except SystemExit:
             pass  # Missing required args is expected for some commands
+
+
+def test_export_batch_uses_job_runner_for_each_channel(monkeypatch, tmp_path, capsys):
+    calls = []
+    first = '123456789012345678'
+    second = '123456789012345679'
+
+    class FakeConfig:
+        def get_token(self):
+            return 'synthetic_token_for_test'
+
+    class FakeExporter:
+        def __init__(self, config):
+            pass
+
+        def export_channel(self, options):
+            calls.append(options.channel_id)
+            path = tmp_path / f'{options.channel_id}.html'
+            path.write_text('done')
+            return path
+
+    monkeypatch.setattr(cli, 'ConfigManager', FakeConfig)
+    monkeypatch.setattr(cli, 'ensure_configured', lambda config: None)
+    monkeypatch.setattr(cli, 'Exporter', FakeExporter)
+    args = cli.create_parser().parse_args(['export-batch', '-c', first, '-c', second])
+    assert args.func(args) == 0
+    assert calls == [first, second]
+    assert '완료: 2/2개' in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

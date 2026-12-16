@@ -28,6 +28,7 @@ from .exporter import (
     ExportOptions,
     TokenNotConfiguredError,
 )
+from .jobs import JobEvent, run_channels
 from .utils import (
     ExportFormat,
     LogEvent,
@@ -97,6 +98,7 @@ class DiscordExporterGUI:
         self.is_running = False
         self._batch_cancel = False
         self._progress_count = None
+        self._batch_resume_paths: dict[str, Path] = {}
 
         # Parsed URL state
         self.parsed_url: Optional[ParsedDiscordUrl] = None
@@ -1301,6 +1303,15 @@ class DiscordExporterGUI:
         channel_ids = list(self._checked_channels.values())
         total = len(channel_ids)
 
+        settings_signature = (
+            self._get_export_format(), self.ent_output_dir.get().strip(),
+            self._get_entry_value(self.ent_after), self._get_entry_value(self.ent_before),
+            self.media_enabled.get(), self.include_threads.get(),
+        )
+        if getattr(self, '_batch_resume_signature', None) != settings_signature:
+            self._batch_resume_paths = {}
+        self._batch_resume_signature = settings_signature
+
         self._set_running_state(True)
         self._log(f"배치 내보내기 시작: {total}개 채널")
 
@@ -1326,83 +1337,57 @@ class DiscordExporterGUI:
 
     def _run_batch_export(self):
         """Run batch export in background thread."""
-        for i, channel_id in enumerate(self._batch_channel_ids):
-            if self._batch_cancel:
-                self.log_queue.put({"type": "cancelled"})
-                return
+        def export(channel_id: str) -> Path:
+            options = self._build_export_options_for_channel(channel_id)
+            exporter = Exporter(self.config)
+            exporter.reset()
+            self.exporter = exporter
+            return exporter.export_channel(options, self.log_queue.put)
 
-            self._batch_current = i + 1
-            self.log_queue.put({"type": "progress", "current": i + 1, "total": self._batch_total})
-            self.log_queue.put(LogEvent(
-                level=LogLevel.INFO,
-                message=f"[{self._batch_current}/{self._batch_total}] 채널 {channel_id} 내보내기 중..."
-            ))
-
-            try:
-                # Build options for this channel
-                options = self._build_export_options_for_channel(channel_id)
-                if not options:
-                    continue
-
-                # Create exporter and run
-                exporter = Exporter(self.config)
-                exporter.reset()
-                self.exporter = exporter
-
-                # Log callback for this export
-                def log_callback(event: LogEvent):
-                    self.log_queue.put(event)
-
-                output_path = exporter.export_channel(options, log_callback)
-
-                if self._batch_cancel or exporter.is_cancelled():
-                    self.log_queue.put({"type": "cancelled"})
-                    return
-
+        def on_event(event: JobEvent) -> None:
+            self._batch_current = event.index
+            if event.status == 'started':
+                self.log_queue.put({"type": "progress", "current": event.index,
+                                    "total": event.total})
+                self.log_queue.put(LogEvent(
+                    level=LogLevel.INFO,
+                    message=f"[{event.index}/{event.total}] 채널 {event.channel_id} 내보내기 중...",
+                ))
+            elif event.status == 'completed':
                 self.log_queue.put(LogEvent(
                     level=LogLevel.SUCCESS,
-                    message=f"[{self._batch_current}/{self._batch_total}] 완료: {Path(output_path).name}"
+                    message=f"[{event.index}/{event.total}] 완료: {event.path.name}",
                 ))
-                self._batch_completed_paths.append(output_path)
-
-            except ExportCancelled:
-                self.log_queue.put({"type": "cancelled"})
-                return
-            except ExportError as e:
-                error_msg = sanitize_error_message(str(e), self.config.get_token())
-                if e.code == ErrorCode.AUTH:
-                    self._batch_cancel = True
-                    self.log_queue.put({
-                        "type": "error", "error": error_msg,
-                        "solution": self.ERROR_SOLUTIONS["token"], "code": ErrorCode.AUTH,
-                    })
-                    return
+            elif event.status == 'skipped':
+                self.log_queue.put(LogEvent(
+                    level=LogLevel.INFO,
+                    message=f"[{event.index}/{event.total}] 이미 완료되어 건너뜀: {event.path.name}",
+                ))
+            elif event.status == 'failed':
+                safe = sanitize_error_message(str(event.error), self.config.get_token())
                 self.log_queue.put(LogEvent(
                     level=LogLevel.ERROR,
-                    message=f"[{self._batch_current}/{self._batch_total}] 실패: {error_msg}",
-                ))
-            except Exception as e:
-                error_msg = sanitize_error_message(str(e))
-                error_type, error_detail = parse_dce_error(error_msg)
-
-                self.log_queue.put(LogEvent(
-                    level=LogLevel.ERROR,
-                    message=f"[{self._batch_current}/{self._batch_total}] 실패: {error_msg}"
+                    message=f"[{event.index}/{event.total}] 실패: {safe}",
                 ))
 
-                # Show detailed error explanation if available
-                if error_type != 'unknown':
-                    self.log_queue.put(LogEvent(
-                        level=LogLevel.ERROR,
-                        message=f"    ▶ {error_detail}"
-                    ))
-
-        # All done
-        self.log_queue.put({
-            "type": "batch_complete",
-            "paths": self._batch_completed_paths,
-            "total": self._batch_total
-        })
+        result = run_channels(
+            self._batch_channel_ids, export, on_event,
+            cancelled=lambda: self._batch_cancel,
+            resume_paths=getattr(self, '_batch_resume_paths', {}),
+        )
+        self._batch_resume_paths = result.completed
+        self._batch_completed_paths = list(result.completed.values())
+        if result.auth_error:
+            safe = sanitize_error_message(str(result.auth_error), self.config.get_token())
+            self.log_queue.put({"type": "error", "error": safe,
+                                "solution": self.ERROR_SOLUTIONS["token"],
+                                "code": ErrorCode.AUTH})
+        elif result.cancelled:
+            self.log_queue.put({"type": "cancelled"})
+        else:
+            self.log_queue.put({"type": "batch_complete",
+                                "paths": self._batch_completed_paths,
+                                "total": self._batch_total})
 
     def _build_export_options_for_channel(self, channel_id: str) -> Optional[ExportOptions]:
         """Build ExportOptions for a specific channel ID."""
@@ -1552,6 +1537,8 @@ class DiscordExporterGUI:
         self.exporter = None
 
         completed = len(paths)
+        if completed == total:
+            self._batch_resume_paths = {}
         failed = total - completed
 
         self._log(f"배치 내보내기 완료: {completed}/{total}개 성공", "SUCCESS")
@@ -1566,8 +1553,9 @@ class DiscordExporterGUI:
                     self._cleanup_media_files(path, exclude_avatars, exclude_emojis)
             delattr(self, '_export_media_settings')
 
-        # Clear checked channels after successful export
-        self._uncheck_all_channels()
+        # Keep the selection after partial failure so a retry resumes it.
+        if completed == total:
+            self._uncheck_all_channels()
 
         # Show status
         self.lbl_status.config(

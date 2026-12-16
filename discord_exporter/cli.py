@@ -8,6 +8,7 @@ A cross-platform tool to easily export Discord chat logs.
 import argparse
 import getpass
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -20,10 +21,12 @@ from .exporter import (
     ExportOptions,
     TokenNotConfiguredError,
 )
+from .jobs import JobEvent, run_channels
 from .utils import (
     ExportFormat,
     parse_date,
     parse_discord_url,
+    sanitize_error_message,
     validate_channel_id,
     validate_guild_id,
 )
@@ -175,6 +178,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         print_error("--url 또는 --channel-id 중 하나를 지정해야 합니다.")
         return 1
 
+
     try:
         options = parse_common_export_options(args)
     except ValueError as e:
@@ -190,6 +194,35 @@ def cmd_export(args: argparse.Namespace) -> int:
     except (ExportError, DCENotFoundError, TokenNotConfiguredError) as e:
         print_error(str(e))
         return 1
+
+
+def cmd_export_batch(args: argparse.Namespace) -> int:
+    """Run selected channel IDs with the same job runner as the GUI."""
+    config = ConfigManager()
+    ensure_configured(config)
+    try:
+        channel_ids = [validate_channel_id(value) for value in args.channel_id]
+        options = parse_common_export_options(args)
+    except ValueError as exc:
+        print_error(str(exc))
+        return 1
+
+    def export(channel_id: str) -> Path:
+        exporter = Exporter(config)
+        return exporter.export_channel(replace(options, channel_id=channel_id))
+
+    def report(event: JobEvent) -> None:
+        if event.status == 'started':
+            print(f'[{event.index}/{event.total}] 채널 {event.channel_id} 내보내기 중')
+        elif event.status == 'completed':
+            print_success(f'[{event.index}/{event.total}] {event.path}')
+        elif event.status == 'failed':
+            safe = sanitize_error_message(str(event.error), config.get_token())
+            print_error(f'[{event.index}/{event.total}] 채널 {event.channel_id}: {safe}')
+
+    result = run_channels(channel_ids, export, report)
+    print(f'완료: {len(result.completed)}/{len(channel_ids)}개')
+    return 1 if result.failed else 0
 
 
 def cmd_exportguild(args: argparse.Namespace) -> int:
@@ -464,6 +497,14 @@ def create_parser() -> argparse.ArgumentParser:
     )
     add_common_export_args(export_parser)
     export_parser.set_defaults(func=cmd_export)
+
+    batch_parser = subparsers.add_parser(
+        'export-batch', help='여러 채널을 순서대로 내보내기'
+    )
+    batch_parser.add_argument('-c', '--channel-id', action='append', required=True,
+                              help='채널 ID (여러 번 지정 가능)')
+    add_common_export_args(batch_parser)
+    batch_parser.set_defaults(func=cmd_export_batch)
 
     # Export guild command
     exportguild_parser = subparsers.add_parser(
