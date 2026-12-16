@@ -9,9 +9,10 @@ var Uploader = (() => {
         const grant = await getPresignedPut({ kind, id, sha256, bytes: bytes.length });
         if (!grant?.url || grant.expected_sha256 !== sha256) throw new Error('Presigned URL 해시가 일치하지 않습니다.');
         const response = await fetcher(grant.url, { method: 'PUT', body: bytes, credentials: 'omit', redirect: 'error',
-          headers: { 'X-Content-SHA256': sha256, ...headers } });
+          headers: grant.headers || {} });
         if (!response.ok) throw new Error('Presigned PUT 실패: HTTP ' + response.status);
-        return { sha256, ...(kind === 'chunk' ? { seq: Number(id) } : { attachment_id: id }) };
+        // R2's 2xx acknowledges bytes, not the server-side hash. Upload.run verifies GET status.
+        return { pending_server_hash: true };
       }
     };
   }

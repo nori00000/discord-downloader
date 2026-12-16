@@ -26,9 +26,10 @@ function render(snapshot) {
   show('progress');
   $('count').textContent = snapshot.messages.length + '개 메시지';
   $('status').textContent = snapshot.status === 'paused' ? '일시 중지됨' : snapshot.status === 'complete' ? '수집 완료 · 서버 업로드 중' : '화면을 천천히 위로 이동하며 수집 중';
+  $('warning').textContent = (snapshot.warnings || []).join('\n'); $('warning').hidden = !(snapshot.warnings || []).length;
   $('pause').hidden = snapshot.status !== 'running'; $('resume').hidden = snapshot.status !== 'paused';
   if (snapshot.status === 'error') { clearInterval(polling); error(snapshot.errors.join('\n')); }
-  if (snapshot.status === 'complete' && !busy) upload(snapshot);
+  if (snapshot.status === 'complete' && !busy && snapshot.messages.length) upload(snapshot);
 }
 async function upload(snapshot) {
   busy = true; clearInterval(polling); $('retry').hidden = true; $('error').hidden = true;
@@ -44,8 +45,10 @@ $('agree').addEventListener('change', () => { $('start').disabled = !$('agree').
 $('start').addEventListener('click', async () => {
   try {
     $('start').disabled = true; const current = await tab();
+    const initial = await ensureScript();
+    if (!initial.messages.length) throw new Error('화면 구조를 못 읽음: 메시지 0건입니다. 채널 로딩과 선택자를 확인하세요.');
     const entitlement = await License.client.checkEntitlement(targetFromUrl(current.url)); ticketNo = entitlement.ticketNo;
-    await ensureScript(); render(await command('START', { cutoff: $('cutoff').value }));
+    render(await command('START', { cutoff: $('cutoff').value }));
     polling = setInterval(async () => { try { render(await command('STATUS')); } catch (e) { clearInterval(polling); error(e.message); } }, 1000);
   } catch (e) { error(e.message); $('start').disabled = false; }
 });

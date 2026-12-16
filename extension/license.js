@@ -3,6 +3,7 @@ var License = (() => {
   const config = Object.freeze({ enabled: false, baseUrl: 'https://sociai.org' });
   function createClient({ enabled = config.enabled, baseUrl = config.baseUrl, fetcher = fetch,
     session = chrome.storage?.session } = {}) {
+    const ticketKey = target => 'ticket:' + JSON.stringify(target);
     async function request(path, method = 'GET', body = null) {
       if (!enabled) throw new Error('sociai 서버 연결은 아직 준비 중입니다.');
       const { bearer } = await session.get('bearer');
@@ -17,11 +18,15 @@ var License = (() => {
     }
     return {
       async checkEntitlement(target) {
+        const key = ticketKey(target);
+        const cached = await session.get(key);
+        if (cached[key]) return { allowed: true, ticketNo: cached[key], reused: true };
         const list = await request('/api/ext/v1/tickets');
-        const ticket = (list.tickets || []).find(t => t.remaining > 0 && !t.locked) ||
-          (list.tickets || []).find(t => t.target_type === target.target_type && t.channel_id === target.channel_id && t.guild_id === target.guild_id && t.dm_id === target.dm_id);
+        const ticket = (list.tickets || []).find(t => t.target_type === target.target_type && t.channel_id === target.channel_id && t.guild_id === target.guild_id && t.dm_id === target.dm_id) ||
+          (list.tickets || []).find(t => t.remaining > 0 && !t.locked);
         if (!ticket) throw new Error('사용할 수 있는 이용권이 없습니다.');
         await request('/api/ext/v1/tickets/' + encodeURIComponent(ticket.ticket_no) + '/lock', 'POST', target);
+        await session.set({ [key]: ticket.ticket_no });
         return { allowed: true, ticketNo: ticket.ticket_no };
       },
       async getBearer() { const { bearer } = await session.get('bearer'); if (!bearer) throw new Error('sociai 계정을 연결해야 합니다.'); return bearer; },
