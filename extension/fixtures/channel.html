@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>가상 Discord 대화</title><style>body{font:14px system-ui;background:#313338;color:white}main{width:650px;margin:20px auto}#scroller{height:220px;overflow:auto;background:#383a40;padding:10px}article{height:90px;padding:8px;border-bottom:1px solid #555}time{color:#aaa}</style><main><h1>가상 테스트 채널</h1><div id="scroller" data-list-id="chat-messages">
+<article id="chat-messages-1000000000000001001" data-author-id="1000000000000000101"><b class="username">테스트 사용자 A</b><time datetime="2026-12-09T15:30:00.000Z">12월 10일 KST</time><div id="message-content-1000000000000001001">첫 번째 합성 메시지</div></article>
+<article id="chat-messages-1000000000000001002" data-author-id="1000000000000000102"><b class="username">테스트 사용자 B</b><time datetime="2026-12-10T05:01:00.000Z">12월 10일</time><div class="repliedMessage" data-message-id="1000000000000001001">첫 번째 합성 메시지</div><div id="message-content-1000000000000001002">두 번째 합성 메시지</div><small class="edited">수정됨</small></article>
+<article id="chat-messages-1000000000000001003" data-author-id="1000000000000000101"><b class="username">테스트 사용자 A</b><time datetime="2026-12-10T05:02:00.000Z">12월 10일</time><div id="message-content-1000000000000001003">세 번째 합성 메시지</div><a href="https://cdn.discordapp.com/attachments/123/456/proof.txt">가상 첨부</a><img alt="미리보기" src="https://media.discordapp.net/attachments/123/456/proof.txt?width=100&amp;height=100"></article>
+<article id="chat-messages-1000000000000001004" data-author-id="1000000000000000102"><b class="username">테스트 사용자 B</b><time datetime="2026-12-10T05:03:00.000Z">12월 10일</time><div id="message-content-1000000000000001004">네 번째 합성 메시지</div></article>
+</div><script>
+const scroller = document.getElementById('scroller');
+if (location.search.includes('prefix-only')) {
+  for (const article of scroller.querySelectorAll('article')) article.id = article.id.replace('chat-messages-', 'chat-messages-456-');
+  scroller.scrollTop = 9999;
+} else if (location.search.includes('virtual')) {
+  const all = Array.from({length: 6}, (_, i) => '<article id="chat-messages-456-' + (1000000000000001001n + BigInt(i)) + '" data-author-id="101"><b class="username">가상 작성자</b><time datetime="2026-12-10T05:0' + i + ':00.000Z">시각</time><div id="message-content-' + i + '">가상 메시지 ' + i + '</div></article>');
+  const mount = () => { const first = Math.min(4, Math.round(scroller.scrollTop / 90));
+    scroller.innerHTML = '<div style="height:' + (first * 100) + 'px"></div>' + all.slice(first, first + 2).join('') + '<div style="height:' + ((4-first) * 100) + 'px"></div>'; };
+  scroller.addEventListener('scroll', mount); scroller.innerHTML = '<div style="height:600px"></div>'; scroller.scrollTop = 400; mount();
+} else if (location.search.includes('empty')) scroller.innerHTML = '';
+else if (location.search.includes('cutoff')) {
+  scroller.insertAdjacentHTML('afterbegin', '<article id="chat-messages-456-1000000000000000999"><b class="username">과거 작성자</b><time datetime="2026-12-09T14:30:00.000Z">12월 9일 KST</time><div id="message-content-old">전날 메시지</div></article>');
+  scroller.scrollTop = 9999;
+} else scroller.scrollTop = 9999;
+</script></main></html>

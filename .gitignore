@@ -62,3 +62,10 @@ guild-*/
 channel-*/
 *_Files/
 .claude/settings.local.json
+
+# Browser extension source and synthetic fixtures
+extension/node_modules/
+extension/test-output/
+!extension/**/*.html
+!extension/**/*.json
+!extension/**/*.txt

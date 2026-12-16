@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"Discord 대화 보존","version":"0.1.0","action":{"default_popup":"popup.html"},"permissions":["activeTab","scripting","storage"],"host_permissions":["https://discord.com/*","https://sociai.org/*","https://cdn.discordapp.com/*","https://media.discordapp.net/*"],"background":{"service_worker":"background.js"}}
