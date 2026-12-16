@@ -23,12 +23,11 @@ const identity = {
 const script = await readFile(new URL('../license.js', import.meta.url), 'utf8');
 const { License } = runInNewContext(script + '\n({ License })', {
   chrome: { storage: { session }, identity }, crypto: webcrypto, URL, URLSearchParams, Uint8Array,
-  fetch: () => { throw Error('unexpected network'); }, Date, Number
+  fetch: () => { throw Error('unexpected network'); }, Date, Number, atob, TextEncoder
 });
-assert.equal(License.config.enabled, false);
+assert.equal(License.config.enabled, true);
 assert.equal(License.config.signingKeysUrl, 'https://sociai.org/.well-known/sociai-signing-keys.json');
 assert.equal(License.config.signingKeyId, 'sociai-discord-2026-12-16');
-await assert.rejects(() => License.client.connect(), /준비 중/);
 let currentTime = 1000, calls = 0;
 const client = License.createClient({ enabled: true, identity, session, random: webcrypto, now: () => currentTime,
   fetcher: async (url, options) => {
@@ -42,7 +41,7 @@ responseUrl = start => {
   assert.equal(start.pathname, '/discord/ext/connect');
   assert.equal(start.searchParams.get('redirect_uri'), redirect);
   assert.match(start.searchParams.get('state'), /^[0-9a-f]{64}$/);
-  return `${redirect}?state=${start.searchParams.get('state')}#bearer=fake-test-only`;
+  return `${redirect}#access_token=fake-test-only&state=${start.searchParams.get('state')}`;
 };
 await client.connect();
 assert.equal(started.interactive, true);
@@ -52,16 +51,20 @@ await assert.rejects(() => client.checkEntitlement({ target_type: 'dm', dm_id: '
 assert.equal(calls, 1);
 assert.equal(values.has('bearer'), false);
 await assert.rejects(() => client.getBearer(), /다시 연결/);
-responseUrl = () => `${redirect}?state=wrong#bearer=evil`;
+responseUrl = () => `${redirect}#access_token=evil&state=wrong`;
 await assert.rejects(() => client.connect(), /응답을 확인/);
 assert.equal(values.has('bearer'), false);
-responseUrl = start => `https://evil.test/connect?state=${start.searchParams.get('state')}#bearer=evil`;
+responseUrl = start => `https://evil.test/connect#access_token=evil&state=${start.searchParams.get('state')}`;
 await assert.rejects(() => client.connect(), /응답을 확인/);
 assert.equal(values.has('bearer'), false);
-responseUrl = start => `${redirect}?state=${start.searchParams.get('state')}#bearer=fake-test-only`;
+responseUrl = start => `${redirect}?access_token=evil&state=${start.searchParams.get('state')}`;
+await assert.rejects(() => client.connect(), /응답을 확인/);
+responseUrl = start => `${redirect}#token=evil&state=${start.searchParams.get('state')}`;
+await assert.rejects(() => client.connect(), /토큰이 없습니다|응답을 확인/);
+responseUrl = start => `${redirect}#access_token=fake-test-only&state=${start.searchParams.get('state')}`;
 await client.connect();
 assert.equal(await client.getBearer(), 'fake-test-only');
 currentTime += 3600000;
 await assert.rejects(() => client.getBearer(), /다시 연결/);
 assert.equal(values.has('bearer'), false);
-console.log('auth passed; fixed ID, connect, state mismatch, 401 reconnect, one-hour expiry');
+console.log('auth passed; fragment-only token, fixed ID, state mismatch, 401 reconnect, one-hour expiry');
