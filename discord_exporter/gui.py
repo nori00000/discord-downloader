@@ -111,6 +111,10 @@ class DiscordExporterGUI:
 
         # Build UI
         self._create_widgets()
+        self.root.update_idletasks()
+        width = max(self.MIN_WIDTH, min(900, self.root.winfo_screenwidth() - 80))
+        height = max(self.MIN_HEIGHT, min(900, self.root.winfo_screenheight() - 80))
+        self.root.geometry(f"{width}x{height}")
         self._update_status_bar()
 
         # Load saved settings
@@ -136,10 +140,29 @@ class DiscordExporterGUI:
 
         # Create sections
         self._create_status_bar(main_frame)
-        self._create_input_area(main_frame)
-        self._create_execution_area(main_frame)
         self._create_credit_area(main_frame)
         self._create_log_area(main_frame)
+        self._create_execution_area(main_frame)
+        self._create_scrollable_input_area(main_frame)
+
+    def _create_scrollable_input_area(self, parent):
+        """Keep run/stop controls visible when the settings exceed screen height."""
+        container = ttk.Frame(parent)
+        container.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(container, highlightthickness=0, background=self.root.cget('background'))
+        scrollbar = ttk.Scrollbar(container, orient=tk.VERTICAL, command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        content = ttk.Frame(canvas)
+        window_id = canvas.create_window((0, 0), window=content, anchor=tk.NW)
+        self._create_input_area(content)
+        content.bind('<Configure>', lambda event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(window_id, width=event.width))
+        canvas.bind('<MouseWheel>', lambda event: canvas.yview_scroll(
+            -1 if event.delta > 0 else 1, 'units'))
+        canvas.bind('<Button-4>', lambda event: canvas.yview_scroll(-1, 'units'))
+        canvas.bind('<Button-5>', lambda event: canvas.yview_scroll(1, 'units'))
 
     def _create_credit_area(self, parent):
         """Keep developer and community links visible at the bottom."""
@@ -885,7 +908,7 @@ class DiscordExporterGUI:
     def _create_execution_area(self, parent):
         """Create the execution area."""
         frame = ttk.Frame(parent)
-        frame.pack(fill=tk.X, pady=(0, 10))
+        frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 10))
 
         # Buttons
         btn_frame = ttk.Frame(frame)
@@ -973,7 +996,7 @@ class DiscordExporterGUI:
     def _create_log_area(self, parent):
         """Create the log area."""
         frame = ttk.LabelFrame(parent, text="로그 (우클릭으로 복사)", padding="5")
-        frame.pack(fill=tk.BOTH, expand=True)
+        frame.pack(side=tk.BOTTOM, fill=tk.BOTH)
 
         # Text widget with scrollbar
         log_frame = ttk.Frame(frame)
@@ -981,7 +1004,7 @@ class DiscordExporterGUI:
 
         self.txt_log = tk.Text(
             log_frame,
-            height=10,
+            height=4,
             wrap=tk.WORD,
             font=("Consolas", 10) if os.name == 'nt' else ("Monaco", 10)
         )
@@ -1723,7 +1746,10 @@ class DiscordExporterGUI:
         try:
             if os.name == 'nt':
                 # Windows: use explorer with /select to highlight file
-                subprocess.run(['explorer', '/select,', file_path], check=False)
+                subprocess.run(
+                    ['explorer', '/select,', file_path], check=False,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
             elif os.uname().sysname == 'Darwin':
                 # macOS: use 'open' command, -R reveals file in Finder
                 subprocess.run(['open', '-R', file_path], check=False)
