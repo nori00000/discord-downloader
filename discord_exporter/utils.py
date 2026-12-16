@@ -27,6 +27,7 @@ token redaction in log output. All DCE subprocess output must flow through
 it before being stored, displayed, or re-raised as an exception message.
 """
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -207,6 +208,8 @@ def parse_discord_url_extended(url: str) -> ParsedDiscordUrl:
         ValueError: If the URL format is not recognized.
     """
     url = url.strip()
+    if re.match(r'^(?:(?:ptb|canary)\.)?discord(?:app)?\.com/', url, re.IGNORECASE):
+        url = 'https://' + url
 
     # Check for common issues
     if not url:
@@ -222,7 +225,7 @@ def parse_discord_url_extended(url: str) -> ParsedDiscordUrl:
             "올바른 예시: https://discord.com/channels/123456789/987654321"
         )
 
-    if 'discord.com' not in url and 'discordapp.com' not in url:
+    if not re.match(r'https?://(?:(?:www|ptb|canary)\.)?(?:discord\.com|discordapp\.com)/', url, re.IGNORECASE):
         raise ValueError(
             "Discord URL이 아닙니다.\n"
             f"입력값: {url[:50]}...\n"
@@ -238,7 +241,7 @@ def parse_discord_url_extended(url: str) -> ParsedDiscordUrl:
         )
 
     # Pattern for thread URLs: /channels/GUILD/CHANNEL/threads/THREAD
-    thread_pattern = r'https?://(?:www\.)?(?:discord\.com|discordapp\.com)/channels/(@me|\d+)/(\d+)/threads/(\d+)'
+    thread_pattern = r'https?://(?:(?:www|ptb|canary)\.)?(?:discord\.com|discordapp\.com)/channels/(@me|\d+)/(\d+)/threads/(\d+)'
     thread_match = re.match(thread_pattern, url)
 
     if thread_match:
@@ -256,7 +259,7 @@ def parse_discord_url_extended(url: str) -> ParsedDiscordUrl:
         )
 
     # Pattern for regular channel URLs: /channels/GUILD/CHANNEL[/MESSAGE]
-    channel_pattern = r'https?://(?:www\.)?(?:discord\.com|discordapp\.com)/channels/(@me|\d+)/(\d+)(?:/\d+)?'
+    channel_pattern = r'https?://(?:(?:www|ptb|canary)\.)?(?:discord\.com|discordapp\.com)/channels/(@me|\d+)/(\d+)(?:/\d+)?'
     channel_match = re.match(channel_pattern, url)
 
     if channel_match:
@@ -563,12 +566,16 @@ def validate_output_directory(path: str) -> tuple[bool, str]:
             test_file.touch()
             test_file.unlink()
         except PermissionError:
+            hint = (
+                "Windows에서는 폴더 속성의 보안 탭에서 쓰기 권한을 확인하세요."
+                if os.name == 'nt' else
+                "macOS/Linux에서는 Finder 또는 파일 관리자에서 폴더 권한을 확인하세요."
+            )
             return False, (
                 f"폴더에 쓰기 권한이 없습니다: {path}\n"
                 f"해결 방법:\n"
                 f"• 다른 폴더를 선택하세요\n"
-                f"• 또는 터미널에서 chmod 명령으로 권한을 변경하세요:\n"
-                f"  chmod 755 \"{path}\""
+                f"• {hint}"
             )
 
         return True, ""
@@ -719,7 +726,7 @@ def parse_dce_error(message: str) -> tuple[str, str]:
             'rate_limit',
             '요청 제한: Discord API 호출 제한에 걸렸습니다.\n'
             '  - 잠시 후 다시 시도하세요.\n'
-            '  - "안전 모드"를 활성화하면 이 문제를 줄일 수 있습니다.'
+            '  - 잠시 후 다시 시도하세요.'
         ),
         'too many requests': (
             'rate_limit',

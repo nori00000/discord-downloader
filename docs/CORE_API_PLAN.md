@@ -7,7 +7,7 @@
 >
 > **설계 대비 실제 구현 차이**:
 > - `LogEvent.raw_line` 필드: 설계에 포함됐으나 최종 구현에서 제거됨
-> - `ExportOptions.safe_mode` 필드: 설계 이후 추가됨 (`--parallel 1` 옵션 제어)
+> - `ExportOptions.safe_mode` 필드는 제거됨 (DCE 기본 병렬값이 1)
 > - `gui_dialogs.py`: 별도 파일 대신 `gui.py` 내부 클래스로 통합 구현됨
 
 ---
@@ -81,7 +81,6 @@ class ExportOptions:
     before: Optional[str] = None          # YYYY-MM-DD
     media: bool = False                   # --media 옵션
     include_threads: Optional[str] = None # none/active/all
-    safe_mode: bool = False               # --parallel 1 옵션 (설계 이후 추가)
 ```
 
 ### 3.2 로그 이벤트 모델 (신규)

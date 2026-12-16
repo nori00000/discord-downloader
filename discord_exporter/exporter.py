@@ -4,6 +4,7 @@ Core exporter functionality for Discord Exporter.
 Handles the actual invocation of DiscordChatExporter.Cli.
 """
 
+import os
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -38,12 +39,15 @@ class ExportOptions:
     before: Optional[str] = None
     media: bool = False
     include_threads: Optional[str] = None  # none, active, all
-    safe_mode: bool = False  # Slower but safer (--parallel 1, delays)
 
 
 class ExportError(Exception):
     """Exception raised when export fails."""
     pass
+
+
+class ExportCancelled(ExportError):
+    """The user stopped an in-progress export."""
 
 
 class DCENotFoundError(Exception):
@@ -176,12 +180,7 @@ class Exporter:
             List of command arguments.
         """
         dce_path = self._get_dce_path()
-        token = self._get_token()
-
         cmd = [dce_path, subcommand]
-
-        # Token
-        cmd.extend(['-t', token])
 
         # Channel or Guild ID
         if options.channel_id:
@@ -210,11 +209,14 @@ class Exporter:
         if options.include_threads:
             cmd.extend(['--include-threads', options.include_threads])
 
-        # Safe mode: slower but respects rate limits better
-        if options.safe_mode:
-            cmd.extend(['--parallel', '1'])  # One channel at a time
-
         return cmd
+
+    def _process_options(self) -> dict:
+        """Keep the credential out of process arguments and hide Windows consoles."""
+        return {
+            'env': {**os.environ, 'DISCORD_TOKEN': self._get_token()},
+            'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        }
 
     def _build_display_command(self, cmd: list[str]) -> str:
         """
@@ -289,6 +291,7 @@ class Exporter:
                 encoding='utf-8',
                 errors='replace',
                 bufsize=1,  # Line buffered
+                **self._process_options(),
             )
 
             # Store reference for cancellation
@@ -427,7 +430,8 @@ class Exporter:
                 text=True,
                 encoding='utf-8',
                 errors='replace',
-                timeout=3600  # 1 hour timeout for large exports
+                timeout=3600,  # 1 hour timeout for large exports
+                **self._process_options(),
             )
 
             if result.returncode != 0:
@@ -541,7 +545,7 @@ class Exporter:
                     level=LogLevel.WARNING,
                     message="내보내기가 중지되었습니다."
                 ))
-                return options.output_path or Path.cwd()
+                raise ExportCancelled("내보내기가 중지되었습니다.")
 
             if return_code != 0:
                 raise ExportError(
@@ -651,9 +655,9 @@ class Exporter:
             parent_dir,
         )
 
-        # For guild export, -o is a directory pattern
-        # Use readable naming: ChannelName.extension
-        options.output_path = output_dir / f"%C{options.export_format.get_extension()}"
+        # DCE does not produce Markdown. Convert every exported JSON afterward.
+        extension = '.json' if options.export_format == ExportFormat.MARKDOWN else options.export_format.get_extension()
+        options.output_path = output_dir / f"%C{extension}"
 
         callback(LogEvent(
             level=LogLevel.INFO,
@@ -678,7 +682,7 @@ class Exporter:
                     level=LogLevel.WARNING,
                     message="내보내기가 중지되었습니다."
                 ))
-                return output_dir
+                raise ExportCancelled("내보내기가 중지되었습니다.")
 
             if return_code != 0:
                 raise ExportError(
@@ -690,6 +694,9 @@ class Exporter:
             token = self._get_token()
             if result.stdout:
                 print(sanitize_error_message(result.stdout, token))
+
+        if options.export_format == ExportFormat.MARKDOWN:
+            self._convert_directory_to_markdown(output_dir, callback)
 
         callback(LogEvent(
             level=LogLevel.SUCCESS,
@@ -729,8 +736,8 @@ class Exporter:
         output_dir = parent_dir / f"dm-export-{timestamp}"
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # For DM export, -o is a directory pattern
-        options.output_path = output_dir / f"%G - %C{options.export_format.get_extension()}"
+        extension = '.json' if options.export_format == ExportFormat.MARKDOWN else options.export_format.get_extension()
+        options.output_path = output_dir / f"%G - %C{extension}"
 
         callback(LogEvent(
             level=LogLevel.INFO,
@@ -749,7 +756,7 @@ class Exporter:
                     level=LogLevel.WARNING,
                     message="내보내기가 중지되었습니다."
                 ))
-                return output_dir
+                raise ExportCancelled("내보내기가 중지되었습니다.")
 
             if return_code != 0:
                 raise ExportError(
@@ -761,11 +768,25 @@ class Exporter:
             if result.stdout:
                 print(sanitize_error_message(result.stdout, token))
 
+        if options.export_format == ExportFormat.MARKDOWN:
+            self._convert_directory_to_markdown(output_dir, callback)
+
         callback(LogEvent(
             level=LogLevel.SUCCESS,
             message=f"완료: {output_dir}"
         ))
         return output_dir
+
+    @staticmethod
+    def _convert_directory_to_markdown(output_dir: Path, callback: LogCallback) -> None:
+        json_paths = sorted(output_dir.rglob('*.json'))
+        if not json_paths:
+            raise ExportError("DCE가 생성한 JSON 내보내기 파일을 찾을 수 없습니다.")
+        for json_path in json_paths:
+            md_path = json_path.with_suffix('.md')
+            convert_json_to_markdown(json_path, md_path)
+            json_path.unlink()
+            callback(LogEvent(level=LogLevel.INFO, message=f"Markdown 변환 완료: {md_path}"))
 
     def list_guilds(self) -> str:
         """
@@ -777,7 +798,7 @@ class Exporter:
         dce_path = self._get_dce_path()
         token = self._get_token()
 
-        cmd = [dce_path, 'guilds', '-t', token]
+        cmd = [dce_path, 'guilds']
         result = self._run_command(cmd)
 
         return sanitize_error_message(result.stdout, token)
@@ -798,7 +819,7 @@ class Exporter:
         dce_path = self._get_dce_path()
         token = self._get_token()
 
-        cmd = [dce_path, 'channels', '-t', token, '-g', guild_id,
+        cmd = [dce_path, 'channels', '-g', guild_id,
                '--include-threads', include_threads,
                '--include-vc', str(include_vc)]
         result = self._run_command(cmd)
@@ -815,7 +836,7 @@ class Exporter:
         dce_path = self._get_dce_path()
         token = self._get_token()
 
-        cmd = [dce_path, 'dm', '-t', token]
+        cmd = [dce_path, 'dm']
         result = self._run_command(cmd)
 
         return sanitize_error_message(result.stdout, token)

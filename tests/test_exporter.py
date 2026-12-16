@@ -7,6 +7,7 @@ and a path to a fake DCE script created by the `fake_dce` fixture.
 """
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -50,7 +51,7 @@ class TestBuildCommand:
         cmd = ex._build_command("export", opts)
         assert cmd[0] == str(fake_dce)
         assert cmd[1] == "export"
-        assert "-t" in cmd
+        assert "-t" not in cmd
         assert "-c" in cmd
         assert "123456789012345678" in cmd
         assert "-f" in cmd
@@ -82,13 +83,11 @@ class TestBuildCommand:
         assert "--media" in cmd
         assert "--include-threads" in cmd and "all" in cmd
 
-    def test_safe_mode_sets_parallel_one(self, fake_dce):
+    def test_default_parallel_setting_is_left_to_dce(self, fake_dce):
         ex = _make_exporter(fake_dce)
-        opts = ExportOptions(channel_id="100", safe_mode=True)
+        opts = ExportOptions(channel_id="100")
         cmd = ex._build_command("export", opts)
-        assert "--parallel" in cmd
-        idx = cmd.index("--parallel")
-        assert cmd[idx + 1] == "1"
+        assert "--parallel" not in cmd
 
 
 # ---------------------------------------------------------------------------
@@ -105,10 +104,51 @@ class TestDisplayCommand:
         )
         display = ex._build_display_command(cmd)
         assert token not in display
-        assert "******" in display
+        assert "-t" not in display
         # Other args still visible
         assert "100" in display
         assert "Json" in display
+
+
+def test_dce_token_is_passed_only_by_environment(fake_dce, monkeypatch):
+    ex = _make_exporter(fake_dce, token="synthetic_token_for_test")
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured.update(cmd=cmd, **kwargs)
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    assert ex.list_guilds() == "ok"
+    assert "synthetic_token_for_test" not in captured["cmd"]
+    assert "-t" not in captured["cmd"]
+    assert captured["env"]["DISCORD_TOKEN"] == "synthetic_token_for_test"
+    assert captured["creationflags"] == 0x08000000
+
+
+@pytest.mark.parametrize("operation", ["guild", "dm"])
+def test_multi_channel_markdown_converts_every_json(tmp_path, monkeypatch, operation):
+    ex = _make_exporter(Path(sys.executable))
+    seen = {}
+
+    def fake_run(cmd):
+        output = Path(cmd[cmd.index("-o") + 1])
+        assert output.suffix == ".json"
+        seen["output"] = output
+        for relative in ("first.json", "category/second.json"):
+            artifact = output.parent / relative
+            artifact.parent.mkdir(parents=True, exist_ok=True)
+            artifact.write_text('{"guild":{"name":"Test"},"channel":{"name":"general"},"messages":[]}', encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(ex, "_run_command", fake_run)
+    options = ExportOptions(guild_id="100" if operation == "guild" else None,
+                            export_format=ExportFormat.MARKDOWN, output_dir=tmp_path)
+    result = ex.export_guild(options) if operation == "guild" else ex.export_dm(options)
+    assert seen["output"].parent == result
+    assert len(list(result.rglob("*.md"))) == 2
+    assert not list(result.rglob("*.json"))
 
 
 # ---------------------------------------------------------------------------
