@@ -110,11 +110,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print("=" * 40)
 
     # Token setup
-    if args.token:
-        config.set_token(args.token)
-        print_success("토큰이 저장되었습니다.")
-    else:
-        current_token = config.get_token()
+    current_token = config.get_token()
+    try:
         if current_token:
             masked = config.mask_token(current_token)
             print(f"현재 토큰: {masked}")
@@ -127,6 +124,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
             token = prompt_for_token()
             config.set_token(token)
             print_success("토큰이 저장되었습니다.")
+    except RuntimeError as exc:
+        print_error(str(exc))
+        return 1
 
     # DCE path setup
     if args.dce_path:
@@ -152,6 +152,28 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     print()
     print(f"설정 파일 위치: {config.get_config_path()}")
+    return 0
+
+
+def cmd_accounts(args: argparse.Namespace) -> int:
+    """Manage named keychain entries without accepting tokens in argv."""
+    config = ConfigManager()
+    try:
+        if args.add:
+            token = prompt_for_token()
+            config.set_account_token(args.add, token)
+            config.set_active_account(args.add)
+            print_success(f"계정 {args.add} 저장 및 선택 완료")
+        elif args.use:
+            config.set_active_account(args.use)
+            print_success(f"계정 {args.use} 선택 완료")
+        else:
+            for name in config.list_accounts():
+                marker = "*" if name == config.active_account else " "
+                print(f"{marker} {name}")
+    except (RuntimeError, ValueError) as exc:
+        print_error(str(exc))
+        return 1
     return 0
 
 
@@ -472,14 +494,16 @@ def create_parser() -> argparse.ArgumentParser:
         help='토큰과 DCE 경로 설정'
     )
     setup_parser.add_argument(
-        '--token',
-        help='Discord 토큰 (대화형 입력 대신 직접 지정)'
-    )
-    setup_parser.add_argument(
         '--dce-path',
         help='DiscordChatExporter.Cli 실행 파일 경로'
     )
     setup_parser.set_defaults(func=cmd_setup)
+
+    accounts_parser = subparsers.add_parser('accounts', help='키체인 계정 추가·선택·조회')
+    accounts_action = accounts_parser.add_mutually_exclusive_group()
+    accounts_action.add_argument('--add', metavar='NAME', help='새 계정 토큰을 숨겨서 입력')
+    accounts_action.add_argument('--use', metavar='NAME', help='등록된 계정 선택')
+    accounts_parser.set_defaults(func=cmd_accounts)
 
     # Export command
     export_parser = subparsers.add_parser(

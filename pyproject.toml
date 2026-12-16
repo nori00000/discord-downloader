@@ -29,7 +29,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
-dependencies = ["certifi>=2024.2.2"]
+dependencies = ["certifi>=2024.2.2", "keyring==25.7.0"]
 
 [project.optional-dependencies]
 dev = [

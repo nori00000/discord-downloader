@@ -300,14 +300,16 @@ Markdown 내보내기는 내부적으로 DCE의 JSON 익스포트를 돌린 뒤 
 - **Windows**: `C:\Users\YourName\.discord-exporter\`
 
 설정 파일:
-- `config.json` - JSON 형식 설정
-- `.env` - 환경 변수 형식 설정
+- `config.json` - 계정 이름과 DCE 경로 등 비밀이 아닌 설정
+- `.env` - 기존 경로 설정과의 호환용 파일 (새 토큰은 기록하지 않음)
+
+토큰은 macOS 키체인 또는 Windows 자격 증명 관리자에 저장합니다. 기존 설정 파일에 토큰이 있다면 키체인이 사용 가능할 때 옮기고 원래 파일에서 제거합니다. CLI에서는 `discord-exporter accounts --add NAME`으로 계정을 추가하고 `discord-exporter accounts --use NAME`으로 전환합니다.
 
 ## 출력 파일명
 
-기본 파일명 형식: `<채널명>.<확장자>` (DCE의 `%C` 패턴 — 채널 이름으로 자동 치환)
+기본 파일명 형식: `<서버>/<분류>/<채널명> [채널ID].<확장자>` (DCE의 `%G/%T/%C [%c]` 패턴)
 
-예: `general.html`, `announcement.json`, `notice.md`
+같은 이름의 파일이 있으면 `(2)` 같은 접미사를 붙여 기존 파일을 보존합니다.
 
 서버 전체(`exportguild`) 내보내기 시에는 `guild-<서버ID>-<YYYYMMDD-HHMMSS>/` 하위 디렉터리가 생성되고, 그 안에 채널별 파일이 저장됩니다.
 
@@ -340,8 +342,7 @@ discord-exporter setup
 
 토큰 처리는 가능한 한 보수적으로 설계되어 있습니다:
 
-- **로컬 저장 전용.** 토큰은 `~/.discord-exporter/{config.json, .env}`에만
-  기록됩니다. 첫 실행 때 DCE 파일을 받기 위해 GitHub에 연결하며, 이 요청에는
+- **운영체제 키체인 저장.** 새 토큰은 설정 파일에 기록하지 않습니다. 첫 실행 때 DCE 파일을 받기 위해 GitHub에 연결하며, 이 요청에는
   Discord 토큰을 보내지 않습니다. Discord 내보내기 요청은 DCE가 처리합니다.
 - **`chmod 0600` 자동 적용.** 설정 파일은 저장 즉시 소유자만 읽고 쓸 수 있게
   권한이 조여지며, 이전 버전에서 만들어진 world-readable 파일은 `ConfigManager`

@@ -9,6 +9,7 @@ import json
 import os
 import stat
 
+import keyring
 import pytest
 
 from discord_exporter.config import ConfigManager
@@ -32,6 +33,7 @@ def test_save_token_sets_mode_0600(isolated_home):
         assert path.exists(), f"{path} not created"
         mode = stat.S_IMODE(path.stat().st_mode)
         assert mode == 0o600, f"{path} has mode {oct(mode)}, expected 0o600"
+        assert "token_value_for_test_only" not in path.read_text()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions don't apply on Windows")
@@ -73,6 +75,41 @@ def test_env_var_overrides_config(monkeypatch):
     monkeypatch.setenv("DISCORD_TOKEN", "from_env")
     cm2 = ConfigManager()
     assert cm2.get_token() == "from_env", "env var must take precedence"
+
+
+def test_multiple_accounts_are_selected_without_plaintext_config(isolated_home):
+    cm = ConfigManager()
+    cm.set_token("first-synthetic-token")
+    cm.set_account_token("second", "second-synthetic-token")
+    assert cm.list_accounts() == ["default", "second"]
+    cm.set_active_account("second")
+    assert cm.get_token() == "second-synthetic-token"
+    assert ConfigManager().get_token() == "second-synthetic-token"
+    content = (isolated_home / ".discord-exporter/config.json").read_text()
+    assert "first-synthetic-token" not in content
+    assert "second-synthetic-token" not in content
+
+
+def test_legacy_plaintext_token_migrates_to_keychain(isolated_home):
+    path = isolated_home / ".discord-exporter/config.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"token": "legacy-synthetic-token"}))
+    cm = ConfigManager()
+    assert cm.get_token() == "legacy-synthetic-token"
+    assert "legacy-synthetic-token" not in path.read_text()
+    assert "legacy-synthetic-token" not in (path.parent / ".env").read_text()
+
+
+def test_keychain_failure_never_writes_token_to_config(isolated_home, monkeypatch):
+    def fail(*args):
+        raise RuntimeError('backend unavailable')
+
+    monkeypatch.setattr(keyring, 'set_password', fail)
+    cm = ConfigManager()
+    with pytest.raises(RuntimeError, match='키체인'):
+        cm.set_token('synthetic-token')
+    path = isolated_home / '.discord-exporter/config.json'
+    assert not path.exists() or 'synthetic-token' not in path.read_text()
 
 
 # ---------------------------------------------------------------------------

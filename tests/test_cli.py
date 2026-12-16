@@ -19,7 +19,7 @@ class TestParser:
         assert cli.create_parser() is not None
 
     @pytest.mark.parametrize("command", [
-        "setup", "export", "export-batch", "exportguild", "exportdm",
+        "setup", "accounts", "export", "export-batch", "exportguild", "exportdm",
         "list-guilds", "list-channels", "list-dm",
     ])
     def test_subcommands_are_registered(self, command):
@@ -59,6 +59,20 @@ def test_export_batch_uses_job_runner_for_each_channel(monkeypatch, tmp_path, ca
     assert args.func(args) == 0
     assert calls == [first, second]
     assert '완료: 2/2개' in capsys.readouterr().out
+
+
+def test_accounts_use_selects_named_keychain_entry(monkeypatch, capsys):
+    selected = []
+
+    class FakeConfig:
+        def set_active_account(self, name):
+            selected.append(name)
+
+    monkeypatch.setattr(cli, 'ConfigManager', FakeConfig)
+    args = cli.create_parser().parse_args(['accounts', '--use', 'second'])
+    assert args.func(args) == 0
+    assert selected == ['second']
+    assert 'second' in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------
