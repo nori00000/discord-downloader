@@ -17,7 +17,7 @@ as an argument to the DCE subprocess. All subprocess output flows through
 ``utils.sanitize_error_message`` before being logged or raised.
 """
 
-__version__ = "1.1.1"
+__version__ = "1.1.2"
 __author__ = "nori00000"
 
 __all__ = ["__version__", "__author__"]

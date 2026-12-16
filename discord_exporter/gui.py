@@ -53,6 +53,7 @@ class DiscordExporterGUI:
     MIN_HEIGHT = 750
     QUEUE_POLL_MS = 100  # Poll queue every 100ms
     REPOSITORY_URL = "https://github.com/nori00000/discord-downloader"
+    SOCIAI_URL = "https://sociai.org"
 
     # Format options for dropdown
     FORMAT_OPTIONS = [
@@ -134,9 +135,15 @@ class DiscordExporterGUI:
         self._create_log_area(main_frame)
 
     def _create_credit_area(self, parent):
-        """Keep the repository link visible at the bottom of the window."""
+        """Keep developer and community links visible at the bottom."""
         footer = ttk.Frame(parent)
         footer.pack(side=tk.BOTTOM, fill=tk.X, pady=(5, 0))
+        ttk.Button(
+            footer,
+            text="sociai.org",
+            command=self._open_sociai,
+        ).pack(side=tk.RIGHT)
+        ttk.Label(footer, text=" · 해커팜(Hacker Farm) · ").pack(side=tk.RIGHT)
         ttk.Button(
             footer,
             text="Made by nori00000 · GitHub",
@@ -145,6 +152,9 @@ class DiscordExporterGUI:
 
     def _open_repository(self):
         webbrowser.open(self.REPOSITORY_URL)
+
+    def _open_sociai(self):
+        webbrowser.open(self.SOCIAI_URL)
 
     # =========================================================================
     # Status Bar
