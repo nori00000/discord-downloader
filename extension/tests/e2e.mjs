@@ -28,6 +28,7 @@ const context = await chromium.launchPersistentContext(profile, { channel: 'chro
 try {
   let worker = context.serviceWorkers()[0]; if (!worker) worker = await context.waitForEvent('serviceworker');
   const id = worker.url().split('/')[2];
+  assert.equal(id, 'mbnpgmelnkiihaggcfokoecpgdfffiom');
   const fixture = await readFile(path.join(root, 'fixtures/channel.html'), 'utf8');
   await context.route('https://discord.com/channels/123/456*', route => route.fulfill({ contentType: 'text/html', body: fixture }));
   await context.route('https://cdn.discordapp.com/attachments/**', route => route.fulfill({ contentType: 'text/plain', body: 'synthetic attachment\n' }));
@@ -65,7 +66,7 @@ try {
   const channel = await context.newPage(); await channel.goto('https://discord.com/channels/123/456');
   let popup = await context.newPage(); await popup.goto('chrome-extension://' + id + '/popup.html');
   await popup.evaluate(async () => {
-    await chrome.storage.session.set({ bearer: 'fake-test-only' });
+    await chrome.storage.session.set({ bearer: 'fake-test-only', bearerExpiresAt: Date.now() + 3600000 });
     License.client = License.createClient({ enabled: true }); Upload.client = Upload.createClient({ enabled: true });
   });
   await popup.screenshot({ path: path.join(root, 'screenshots/01-consent.png') });

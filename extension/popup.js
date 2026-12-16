@@ -39,8 +39,13 @@ async function upload(snapshot) {
     $('summary').textContent = result.messageCount + '개 메시지를 서버에 올렸습니다. 묶음 ID: ' + (result.bundle_id || '처리 중');
     $('skipped').textContent = result.skipped.length ? result.skipped.map(x => x.filename + ': ' + x.reason).join('\n') : '';
     show('done');
-  } catch (e) { error(e.message); $('retry').hidden = false; busy = false; }
+  } catch (e) { error(e.message); if (e.message.includes('다시 연결')) $('connection').textContent = '계정 재연결 필요'; $('retry').hidden = false; busy = false; }
 }
+$('connect').addEventListener('click', async () => {
+  try { await License.client.connect(); $('connection').textContent = 'sociai 계정 연결됨'; $('error').hidden = true; }
+  catch (e) { error(e.message); }
+});
+License.client.getBearer().then(() => { $('connection').textContent = 'sociai 계정 연결됨'; }).catch(() => {});
 $('agree').addEventListener('change', () => { $('start').disabled = !$('agree').checked; });
 $('start').addEventListener('click', async () => {
   try {
@@ -50,7 +55,7 @@ $('start').addEventListener('click', async () => {
     const entitlement = await License.client.checkEntitlement(targetFromUrl(current.url)); ticketNo = entitlement.ticketNo;
     render(await command('START', { cutoff: $('cutoff').value }));
     polling = setInterval(async () => { try { render(await command('STATUS')); } catch (e) { clearInterval(polling); error(e.message); } }, 1000);
-  } catch (e) { error(e.message); $('start').disabled = false; }
+  } catch (e) { error(e.message); if (e.message.includes('다시 연결')) $('connection').textContent = '계정 재연결 필요'; $('start').disabled = false; }
 });
 $('pause').addEventListener('click', async () => render(await command('PAUSE')));
 $('resume').addEventListener('click', async () => render(await command('RESUME')));

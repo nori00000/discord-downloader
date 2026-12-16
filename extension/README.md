@@ -2,6 +2,22 @@
 
 확장은 본인 Discord 계정의 **화면 DOM**에서 대화를 읽습니다. Discord API·계정 토큰·비밀번호·쿠키에 접근하지 않습니다. 수집한 메시지와 첨부 파일은 sociai 서버에 올리고, 증거 HTML·PDF·해시·서명·ZIP은 서버가 만듭니다. 고객은 sociai 웹에서 완성본을 받습니다.
 
+## sociai 연결 설정
+
+확장 ID는 `mbnpgmelnkiihaggcfokoecpgdfffiom`으로 고정되어 있고 redirect URL은
+`https://mbnpgmelnkiihaggcfokoecpgdfffiom.chromiumapp.org/connect`입니다.
+`manifest.json`에는 공개키만 있으며 개인키는 저장소 밖의
+`~/.config/sociai-extension/extension-key.pem`에 권한 600으로 보관합니다.
+Web Store 등록 시 이 개인키와 확장 ID의 일치를 확인해야 합니다.
+
+팝업의 **sociai 계정 연결**은 클릭한 경우에만 `chrome.identity.launchWebAuthFlow`를
+시작합니다. 콜백의 `state`와 redirect URL을 확인하고 bearer를
+`chrome.storage.session`에 1시간 동안만 보관합니다. 401이나 만료 시
+재연결이 필요합니다. 서버 서명 검증용 설정은
+`https://sociai.org/.well-known/sociai-signing-keys.json`, key ID
+`sociai-discord-2026-12-16`이며 현재 키 조회나 검증 호출은 하지 않습니다.
+실서버 연결과 업로드는 기본 비활성입니다.
+
 ## 본인 테스트 서버 시험 절차
 
 1. Chrome `chrome://extensions`에서 개발자 모드를 켜고 **압축해제된 확장 프로그램 로드**로 `extension/`을 고릅니다.
@@ -10,7 +26,7 @@
 4. **실제 화면 선택자 체크:** 테스트 메시지 수가 0이 아닌지, 채널·메시지 ID, 작성자와 연속 메시지 작성자, 원본 시각과 KST, 답장·수정 표시, 첨부 원본이 결과에 들어오는지 확인합니다. 수집 중 다른 채널로 이동하면 오류로 멈춰야 합니다. Discord 화면 구조가 바뀌면 `selectors.js`의 선택자와 버전을 갱신합니다.
 5. 완료 화면의 메시지 수·미수집 첨부 목록을 확인하고 **sociai에서 완성본 확인**을 엽니다. 끊기면 **업로드 다시 시도**를 눌러 같은 이용권과 업로드 ID에서 이어 보냅니다.
 
-**현재 실서비스 연결은 비활성입니다.** sociai 서버 규격, 인증 콜백, 보관 기간·삭제 문구가 확정되면 연결해야 3~5단계를 실제 계정에서 실행할 수 있습니다. 현재 동의 화면은 정책 미확정을 명시하며 실업로드를 허용하지 않습니다. 지금은 `npm ci && npm test`로 가상 Discord 페이지와 가짜 sociai 서버에서 흐름을 검증합니다. 이 시험은 실제 계정에 접속하지 않습니다. `screenshots/`의 두 화면도 가상 데이터입니다.
+**현재 실서비스 연결은 비활성입니다.** sociai 서버 규격과 보관 기간·삭제 문구가 확정되면 연결해야 3~5단계를 실제 계정에서 실행할 수 있습니다. 현재 동의 화면은 정책 미확정을 명시하며 실업로드를 허용하지 않습니다. 지금은 `npm ci && npm test`로 가상 Discord 페이지와 가짜 sociai 서버에서 흐름을 검증합니다. 이 시험은 실제 계정에 접속하지 않습니다. `screenshots/`의 두 화면도 가상 데이터입니다.
 
 ## 구현 경계
 
