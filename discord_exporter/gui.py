@@ -19,6 +19,7 @@ from .config import ConfigManager
 from .dce_install import install_latest
 from .exporter import (
     DCENotFoundError,
+    ExportCancelled,
     Exporter,
     ExportError,
     ExportOptions,
@@ -50,7 +51,7 @@ class DiscordExporterGUI:
     # Application constants
     TITLE = "Discord Exporter"
     MIN_WIDTH = 700
-    MIN_HEIGHT = 750
+    MIN_HEIGHT = 600
     QUEUE_POLL_MS = 100  # Poll queue every 100ms
     REPOSITORY_URL = "https://github.com/nori00000/discord-downloader"
     SOCIAI_URL = "https://sociai.org"
@@ -90,8 +91,8 @@ class DiscordExporterGUI:
         self.exclude_avatars = tk.BooleanVar(value=True)  # Default: exclude avatars
         self.exclude_emojis = tk.BooleanVar(value=True)  # Default: exclude emojis
         self.include_threads = tk.StringVar(value="all")  # "none", "active", "all"
-        self.safe_mode = tk.BooleanVar(value=True)  # Default: safe mode ON
         self.is_running = False
+        self._batch_cancel = False
 
         # Parsed URL state
         self.parsed_url: Optional[ParsedDiscordUrl] = None
@@ -312,13 +313,6 @@ class DiscordExporterGUI:
             variable=self.filter_text_only
         ).pack(side=tk.LEFT, padx=(10, 0))
 
-        self.filter_accessible = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            list_btn_frame,
-            text="접근가능만",
-            variable=self.filter_accessible
-        ).pack(side=tk.LEFT, padx=(5, 0))
-
         # Channel list Treeview
         channel_frame = ttk.LabelFrame(frame, text="채널 목록 (클릭하여 선택, 더블클릭으로 체크)", padding="5")
         channel_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
@@ -441,7 +435,7 @@ class DiscordExporterGUI:
 
         self.ent_output_dir = ttk.Entry(output_frame)
         self.ent_output_dir.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 5))
-        self.ent_output_dir.insert(0, str(Path.cwd()))
+        self.ent_output_dir.insert(0, str(Path.home() / "Documents" / "Discord Exports"))
         self._add_context_menu(self.ent_output_dir)
 
         ttk.Button(
@@ -479,12 +473,6 @@ class DiscordExporterGUI:
             command=self._on_media_toggle
         ).pack(side=tk.LEFT)
 
-        ttk.Checkbutton(
-            options_frame,
-            text="안전 모드 (느리지만 안전)",
-            variable=self.safe_mode
-        ).pack(side=tk.LEFT, padx=(20, 0))
-
         # Media exclusion options (second row)
         media_options_frame = ttk.Frame(frame)
         media_options_frame.pack(fill=tk.X, pady=(0, 5))
@@ -511,14 +499,6 @@ class DiscordExporterGUI:
 
         # Initially disable if media not enabled
         self._on_media_toggle()
-
-        # Safe mode info
-        ttk.Label(
-            frame,
-            text="※ 안전 모드: Rate Limit 준수 (기본 ON)",
-            foreground="gray",
-            font=("TkDefaultFont", 9)
-        ).pack(anchor=tk.W)
 
     def _on_media_toggle(self):
         """Enable/disable exclude options based on media checkbox."""
@@ -663,7 +643,6 @@ class DiscordExporterGUI:
 
         # Fetch channels in background thread
         filter_text_only = self.filter_text_only.get()
-        filter_accessible = self.filter_accessible.get()
 
         def fetch_channels():
             try:
@@ -677,52 +656,6 @@ class DiscordExporterGUI:
                         f"텍스트 채널: {c}개 (음성 채널 제외됨)", "INFO"
                     ))
 
-                # Step 2: Filter accessible channels if option is enabled (parallel)
-                if filter_accessible and channels:
-                    total_to_check = len(channels)
-                    self.root.after(0, lambda c=total_to_check: self._log(
-                        f"접근 권한 확인 중... ({c}개 채널, 10개 병렬 처리)", "WARNING"
-                    ))
-
-                    # Use parallel processing for speed
-                    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-                    accessible_channels = []
-                    inaccessible_count = 0
-                    completed = 0
-
-                    with ThreadPoolExecutor(max_workers=10) as executor:
-                        future_to_channel = {
-                            executor.submit(self._test_channel_access, None, ch.id): ch
-                            for ch in channels
-                        }
-
-                        for future in as_completed(future_to_channel):
-                            channel = future_to_channel[future]
-                            completed += 1
-
-                            # Update progress every 5 completions
-                            if completed % 5 == 0 or completed == total_to_check:
-                                pct = int(completed * 100 / total_to_check)
-                                self.root.after(0, lambda p=pct, c=completed, t=total_to_check:
-                                    self.lbl_export_target.config(
-                                        text=f"권한 확인 {p}% ({c}/{t})",
-                                        foreground="orange"
-                                    ))
-
-                            try:
-                                if future.result():
-                                    accessible_channels.append(channel)
-                                else:
-                                    inaccessible_count += 1
-                            except:
-                                accessible_channels.append(channel)
-
-                    channels = accessible_channels
-                    self.root.after(0, lambda a=len(channels), f=inaccessible_count: self._log(
-                        f"접근 가능: {a}개 (권한 없음: {f}개 제외)", "SUCCESS"
-                    ))
-
                 # Update UI in main thread
                 self.root.after(0, lambda c=channels: self._on_channel_list_complete(c, start_time))
 
@@ -731,113 +664,6 @@ class DiscordExporterGUI:
                 self.root.after(0, lambda msg=error_msg: self._on_channel_list_error(msg))
 
         threading.Thread(target=fetch_channels, daemon=True).start()
-
-    def _test_channel_access(self, exporter, channel_id: str) -> bool:
-        """
-        Test if a channel is accessible by attempting a minimal export.
-
-        Args:
-            exporter: Exporter instance
-            channel_id: Channel ID to test
-
-        Returns:
-            True if accessible, False otherwise
-        """
-        import os
-        import subprocess
-
-        try:
-            dce_path = self.config.get_dce_path()
-            token = self.config.get_token()
-
-            if not dce_path or not token:
-                return True  # Can't test, assume accessible
-
-            # Use DCE to try to get channel info (minimal request)
-            cmd = [
-                dce_path, 'export',
-                '-t', token,
-                '-c', channel_id,
-                '-f', 'Json',
-                '-o', os.devnull,  # Discard output
-                '--after', '2099-01-01',  # Far future date = no messages
-            ]
-
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding='utf-8',
-                errors='replace',
-                timeout=2  # Fast timeout
-            )
-
-            # Sanitize before any string handling — even though we only
-            # branch on keywords, future changes could log this output.
-            token = self.config.get_token()
-            safe_stdout = sanitize_error_message(result.stdout or "", token)
-            safe_stderr = sanitize_error_message(result.stderr or "", token)
-            output = (safe_stdout + safe_stderr).lower()
-            if 'forbidden' in output or 'unauthorized' in output or 'missing access' in output:
-                return False
-
-            return True
-
-        except subprocess.TimeoutExpired:
-            return True  # Timeout doesn't mean inaccessible
-        except Exception:
-            return True  # Assume accessible on error
-
-    def _test_channels_parallel(self, channels: list, max_workers: int = 5) -> list:
-        """
-        Test multiple channels in parallel for faster checking.
-
-        Args:
-            channels: List of ChannelInfo objects
-            max_workers: Number of parallel workers
-
-        Returns:
-            List of accessible channels
-        """
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
-        accessible = []
-        total = len(channels)
-
-        # Skip non-text channel types
-        text_types = {'TextChannel', 'Forum', 'Thread', 'PrivateThread', 'PublicThread', 'News', 'Announcement'}
-
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            future_to_channel = {}
-
-            for channel in channels:
-                # Skip voice/stage/category channels
-                if channel.type not in text_types:
-                    accessible.append(channel)
-                    continue
-
-                future = executor.submit(self._test_channel_access, None, channel.id)
-                future_to_channel[future] = channel
-
-            completed = 0
-            for future in as_completed(future_to_channel):
-                channel = future_to_channel[future]
-                completed += 1
-
-                # Update progress every 10 channels
-                if completed % 10 == 0:
-                    self.root.after(0, lambda c=completed, t=total: self.lbl_export_target.config(
-                        text=f"채널 확인 중... ({c}/{t})",
-                        foreground="orange"
-                    ))
-
-                try:
-                    if future.result():
-                        accessible.append(channel)
-                except Exception:
-                    accessible.append(channel)  # On error, assume accessible
-
-        return accessible
 
     def _on_channel_list_complete(self, channels, start_time):
         """Handle channel list fetch completion."""
@@ -1100,15 +926,17 @@ class DiscordExporterGUI:
 
     def _on_stop(self):
         """Handle stop button click."""
-        if not self.is_running or not self.exporter:
+        if not self.is_running:
             return
 
+        self._batch_cancel = True
         self._log("중지 요청...", "WARNING")
         self.lbl_status.config(text="중지 중...", foreground="orange")
         self.btn_stop.config(state=tk.DISABLED)
 
         # Cancel the export
-        self.exporter.cancel()
+        if self.exporter:
+            self.exporter.cancel()
 
     # =========================================================================
     # Log Area
@@ -1458,6 +1286,7 @@ class DiscordExporterGUI:
         self._batch_current = 0
         self._batch_total = total
         self._batch_completed_paths = []
+        self._batch_cancel = False
 
         self.export_thread = threading.Thread(
             target=self._run_batch_export,
@@ -1468,7 +1297,7 @@ class DiscordExporterGUI:
     def _run_batch_export(self):
         """Run batch export in background thread."""
         for i, channel_id in enumerate(self._batch_channel_ids):
-            if not self.is_running:
+            if self._batch_cancel:
                 self.log_queue.put({"type": "cancelled"})
                 return
 
@@ -1495,12 +1324,19 @@ class DiscordExporterGUI:
 
                 output_path = exporter.export_channel(options, log_callback)
 
+                if self._batch_cancel or exporter.is_cancelled():
+                    self.log_queue.put({"type": "cancelled"})
+                    return
+
                 self.log_queue.put(LogEvent(
                     level=LogLevel.SUCCESS,
                     message=f"[{self._batch_current}/{self._batch_total}] 완료: {Path(output_path).name}"
                 ))
                 self._batch_completed_paths.append(output_path)
 
+            except ExportCancelled:
+                self.log_queue.put({"type": "cancelled"})
+                return
             except Exception as e:
                 error_msg = sanitize_error_message(str(e))
                 error_type, error_detail = parse_dce_error(error_msg)
@@ -1543,7 +1379,6 @@ class DiscordExporterGUI:
             before=before,
             media=self.media_enabled.get(),
             include_threads=None,
-            safe_mode=self.safe_mode.get(),
         )
 
     def _run_export(self, options: ExportOptions):
@@ -1596,6 +1431,9 @@ class DiscordExporterGUI:
                 "error": safe_msg,
                 "solution": self.ERROR_SOLUTIONS["dce_not_found"]
             })
+
+        except ExportCancelled:
+            self.log_queue.put({"type": "cancelled"})
 
         except ExportError as e:
             # Error message is already sanitized in exporter
@@ -2032,7 +1870,6 @@ class DiscordExporterGUI:
             before=before,
             media=self.media_enabled.get(),
             include_threads=include_threads,
-            safe_mode=self.safe_mode.get(),
         )
 
     # =========================================================================
@@ -2068,17 +1905,9 @@ class DiscordExporterGUI:
             self.include_threads.set(include_threads)
             self.cmb_threads.set(include_threads)
 
-        # Safe mode
-        if 'safe_mode' in settings:
-            self.safe_mode.set(settings['safe_mode'])
-
         # Filter text channels only
         if 'filter_text_only' in settings:
             self.filter_text_only.set(settings['filter_text_only'])
-
-        # Filter accessible channels
-        if 'filter_accessible' in settings:
-            self.filter_accessible.set(settings['filter_accessible'])
 
         # Update media toggle state
         self._on_media_toggle()
@@ -2092,9 +1921,7 @@ class DiscordExporterGUI:
             'exclude_avatars': self.exclude_avatars.get(),
             'exclude_emojis': self.exclude_emojis.get(),
             'include_threads': self.include_threads.get(),
-            'safe_mode': self.safe_mode.get(),
             'filter_text_only': self.filter_text_only.get(),
-            'filter_accessible': self.filter_accessible.get(),
         }
         self.config.set_gui_settings(settings)
 

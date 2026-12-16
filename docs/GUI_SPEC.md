@@ -73,16 +73,14 @@
 | `ent_channel_id` | Entry | 채널 ID | "" | 선택 | URL 분석 자동 입력 또는 직접 입력 |
 | `ent_thread_id` | Entry | 스레드 ID | "" | 선택 | URL 분석 자동 입력 또는 직접 입력 |
 | `cmb_format` | Combobox | 출력 형식 | "HTML (Dark)" | **필수** | 6개 옵션 (HTML Dark/Light, Markdown, Plain Text, JSON, CSV) |
-| `ent_output_dir` | Entry | 출력 폴더 | 현재 디렉터리 | 선택 | 비어있으면 CWD |
+| `ent_output_dir` | Entry | 출력 폴더 | `~/Documents/Discord Exports` | 선택 | 비어있으면 CWD |
 | `btn_browse_output`<sup>†</sup> | Button | 찾아보기 | - | - | 출력 폴더 선택 다이얼로그 |
 | `ent_after` | Entry | 시작일 | "" | 선택 | YYYY-MM-DD 형식 |
 | `ent_before` | Entry | 종료일 | "" | 선택 | YYYY-MM-DD 형식 |
 | `media_enabled` | Checkbutton | 미디어 다운로드 | False | 선택 | --media 옵션 |
-| `safe_mode` | Checkbutton | 안전 모드 | True | 선택 | --parallel 1 옵션 |
 | `chk_exclude_avatars` / `exclude_avatars` | Checkbutton | 프로필 이미지 제외 | True | 선택 | 미디어 다운로드 시 아바타 파일 자동 삭제; media_enabled=False이면 비활성화 |
 | `chk_exclude_emojis` / `exclude_emojis` | Checkbutton | 이모지 제외 | True | 선택 | 미디어 다운로드 시 이모지 파일 자동 삭제; media_enabled=False이면 비활성화 |
 | `filter_text_only` | Checkbutton | 텍스트만 | True | 선택 | 채널 목록 조회 시 음성 채널 제외 (--include-vc False 전달) |
-| `filter_accessible` | Checkbutton | 접근가능만 | False | 선택 | 채널 목록 조회 후 접근 권한 확인 (ThreadPoolExecutor 10개 병렬 테스트) |
 | `lbl_export_target` | Label | 내보내기 대상 | `"URL을 입력하세요"` (gray) — 첫 `_update_export_target()` 호출 후 `"URL 또는 ID를 입력하세요"`로 변경 | - | URL 파싱 또는 ID 직접 입력에 따라 대상 표시; URL 오류 시 `"URL 오류"` (red); 체크된 채널 수 표시 가능 |
 | `cmb_threads` | Combobox | 스레드 포함 | `"all"` | 선택 | `"none"` / `"active"` / `"all"`; 서버 전체 내보내기(`exportguild`) 시에만 적용; `include_threads` StringVar 연동 |
 | `btn_export` | Button | 내보내기 실행 | - | - | 메인 액션; 실행 중 비활성화 |

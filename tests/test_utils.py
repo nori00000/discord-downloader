@@ -66,6 +66,15 @@ class TestParseDiscordUrl:
         with pytest.raises(ValueError):
             parse_discord_url("")
 
+    @pytest.mark.parametrize("host", ["discord.com", "ptb.discord.com", "canary.discord.com"])
+    def test_discord_hosts_with_or_without_scheme(self, host):
+        for prefix in ("", "https://"):
+            assert parse_discord_url(f"{prefix}{host}/channels/100/200") == ("100", "200")
+
+    def test_rejects_lookalike_host(self):
+        with pytest.raises(ValueError):
+            parse_discord_url("https://discord.com.evil.example/channels/100/200")
+
 
 # ---------------------------------------------------------------------------
 # Snowflake validation
