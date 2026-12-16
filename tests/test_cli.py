@@ -145,6 +145,129 @@ def test_sync_cli_resumes_from_last_message_timestamp(isolated_home, fake_dce, t
         assert store.connection.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
 
 
+def test_since_last_uses_message_id_and_emits_json_contract(
+        isolated_home, fake_dce, tmp_path, monkeypatch, capsys):
+    import json
+
+    from discord_exporter.config import ConfigManager
+
+    config = ConfigManager()
+    config.set_token('synthetic-token')
+    config.set_dce_path(str(fake_dce))
+    seen_after = []
+
+    class FakeExporter:
+        def __init__(self, config, token_type=None):
+            pass
+
+        def export_channel(self, options, callback):
+            seen_after.append(options.after)
+            assert options.export_format == ExportFormat.JSON
+            channel_id = options.channel_id
+            path = tmp_path / f'delta-{len(seen_after)}.json'
+            path.write_text(json.dumps({
+                'channel': {'id': channel_id},
+                'messages': [{'id': str(100 + len(seen_after))}],
+            }), encoding='utf-8')
+            return path
+
+    monkeypatch.setattr(cli, 'Exporter', FakeExporter)
+    args = cli.create_parser().parse_args([
+        'export', '-c', '123456789012345678', '--since-last',
+    ])
+    assert args.func(args) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert first == {
+        'schema_version': 1, 'channel_id': '123456789012345678',
+        'path': str((tmp_path / 'delta-1.json').resolve()), 'message_count': 1,
+        'previous_message_id': None, 'last_message_id': '101',
+    }
+    assert args.func(args) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second['previous_message_id'] == '101'
+    assert second['last_message_id'] == '102'
+    assert seen_after == [None, '101']
+
+
+def test_since_last_rejects_non_json_format(isolated_home, fake_dce, capsys):
+    from discord_exporter.config import ConfigManager
+
+    config = ConfigManager()
+    config.set_token('synthetic-token')
+    config.set_dce_path(str(fake_dce))
+    args = cli.create_parser().parse_args([
+        'export', '-c', '123456789012345678', '--since-last', '--format', 'html',
+    ])
+    assert args.func(args) == 1
+    assert '--since-last' in capsys.readouterr().err
+
+
+def test_since_last_batch_reports_partial_failure_as_json(monkeypatch, capsys):
+    first = '123456789012345678'
+    second = '123456789012345679'
+
+    class FakeConfig:
+        def get_token(self):
+            return 'synthetic-token'
+
+    def export_delta(config, args, channel_id):
+        if channel_id == second:
+            raise ValueError('bad export')
+        return {'schema_version': 1, 'channel_id': first, 'path': '/tmp/test.json',
+                'message_count': 1, 'previous_message_id': None, 'last_message_id': '100'}
+
+    monkeypatch.setattr(cli, 'ConfigManager', FakeConfig)
+    monkeypatch.setattr(cli, 'export_since_last', export_delta)
+    args = cli.create_parser().parse_args([
+        'export-batch', '-c', first, '-c', second, '--since-last',
+    ])
+    assert args.func(args) == 1
+    result = __import__('json').loads(capsys.readouterr().out)
+    assert [item['channel_id'] for item in result['results']] == [first]
+    assert result['failed'] == [{'channel_id': second, 'error': 'bad export'}]
+
+
+@pytest.mark.skipif(__import__('os').name == 'nt', reason='fixture uses POSIX executable script')
+def test_since_last_cli_process_keeps_json_stdout_clean(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    dce = tmp_path / 'fake-dce'
+    dce.write_text(f'''#!{sys.executable}
+import json, pathlib, sys
+args = sys.argv
+channel = args[args.index('-c') + 1]
+after = args[args.index('--after') + 1] if '--after' in args else None
+if after not in (None, '101'):
+    raise SystemExit(4)
+template = args[args.index('-o') + 1]
+path = pathlib.Path(template.replace('%G', 'Server').replace('%T', 'Text')
+                    .replace('%C', 'general').replace('%c', channel))
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps({{'channel': {{'id': channel}},
+                            'messages': [{{'id': '102' if after else '101'}}]}}))
+print('DCE progress that must stay out of stdout')
+''', encoding='utf-8')
+    dce.chmod(0o755)
+    home = tmp_path / 'home'
+    home.mkdir()
+    env = {**os.environ, 'HOME': str(home), 'DCE_PATH': str(dce),
+           'DISCORD_TOKEN': 'synthetic-token'}
+    command = [sys.executable, '-m', 'discord_exporter.cli', 'export',
+               '-c', '123456789012345678', '--since-last',
+               '--output-dir', str(tmp_path / 'exports')]
+    for expected_before, expected_after in [(None, '101'), ('101', '102')]:
+        completed = subprocess.run(command, env=env, text=True, capture_output=True)
+        assert completed.returncode == 0, completed.stderr
+        result = json.loads(completed.stdout)
+        assert result['previous_message_id'] == expected_before
+        assert result['last_message_id'] == expected_after
+        assert 'DCE progress' not in completed.stdout
+        assert __import__('pathlib').Path(result['path']).is_file()
+
+
 # ---------------------------------------------------------------------------
 # parse_common_export_options helper
 # ---------------------------------------------------------------------------
