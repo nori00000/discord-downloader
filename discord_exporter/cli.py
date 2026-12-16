@@ -8,12 +8,14 @@ A cross-platform tool to easily export Discord chat logs.
 import argparse
 import getpass
 import sys
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
 from . import __version__
 from .config import ConfigManager
+from .dce_install import install_latest
 from .exporter import (
     DCENotFoundError,
     Exporter,
@@ -22,6 +24,7 @@ from .exporter import (
     TokenNotConfiguredError,
 )
 from .jobs import JobEvent, run_channels
+from .store import SyncStore, after_timestamp
 from .utils import (
     ExportFormat,
     parse_date,
@@ -175,6 +178,51 @@ def cmd_accounts(args: argparse.Namespace) -> int:
         print_error(str(exc))
         return 1
     return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Incrementally import selected server or DM channels into local SQLite."""
+    config = ConfigManager()
+    account = args.account or config.active_account
+    try:
+        channel_ids = [validate_channel_id(value) for value in args.channel_id]
+        token = config.get_account_token(account) if args.account else config.get_token()
+        if not token:
+            print_error(f"계정 {account}의 토큰이 없습니다. accounts --add로 등록하세요.")
+            return 1
+        if not config.get_dce_path():
+            install_latest(config)
+        database = Path(args.database) if args.database else config.get_config_path() / 'sync.sqlite3'
+        ingested_counts = {}
+        with SyncStore(database) as store:
+            def export(channel_id: str) -> Path:
+                state = store.get_state(account, channel_id)
+                with tempfile.TemporaryDirectory(prefix='discord-sync-') as temporary:
+                    output = Path(temporary) / f'{channel_id}.json'
+                    exporter = Exporter(config)
+                    exporter._token = token
+                    exporter.export_channel(ExportOptions(
+                        channel_id=channel_id, export_format=ExportFormat.JSON,
+                        output_path=output, after=after_timestamp(state.last_timestamp),
+                    ))
+                    ingested_counts[channel_id] = store.ingest_export(account, channel_id, output)
+                return database
+
+            def report(event: JobEvent) -> None:
+                if event.status == 'started':
+                    print(f'[{event.index}/{event.total}] 채널 {event.channel_id} 동기화 중')
+                elif event.status == 'completed':
+                    print_success(f'[{event.index}/{event.total}] {ingested_counts[event.channel_id]}개 메시지 저장')
+                elif event.status == 'failed':
+                    safe = sanitize_error_message(str(event.error), token)
+                    print_error(f'[{event.index}/{event.total}] 채널 {event.channel_id}: {safe}')
+
+            result = run_channels(channel_ids, export, report)
+        print(f'동기화 완료: {len(result.completed)}/{len(channel_ids)}개 채널 · {database}')
+        return 1 if result.failed else 0
+    except (ValueError, RuntimeError, OSError) as exc:
+        print_error(sanitize_error_message(str(exc), token if 'token' in locals() else None))
+        return 1
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -504,6 +552,13 @@ def create_parser() -> argparse.ArgumentParser:
     accounts_action.add_argument('--add', metavar='NAME', help='새 계정 토큰을 숨겨서 입력')
     accounts_action.add_argument('--use', metavar='NAME', help='등록된 계정 선택')
     accounts_parser.set_defaults(func=cmd_accounts)
+
+    sync_parser = subparsers.add_parser('sync', help='채널 JSON을 SQLite에 증분 동기화')
+    sync_parser.add_argument('-c', '--channel-id', action='append', required=True,
+                             help='서버 또는 DM 채널 ID (여러 번 지정 가능)')
+    sync_parser.add_argument('--account', help='키체인 계정 이름 (기본: 현재 계정)')
+    sync_parser.add_argument('--database', help='SQLite 파일 경로')
+    sync_parser.set_defaults(func=cmd_sync)
 
     # Export command
     export_parser = subparsers.add_parser(

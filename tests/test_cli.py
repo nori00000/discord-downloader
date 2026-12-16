@@ -19,7 +19,7 @@ class TestParser:
         assert cli.create_parser() is not None
 
     @pytest.mark.parametrize("command", [
-        "setup", "accounts", "export", "export-batch", "exportguild", "exportdm",
+        "setup", "accounts", "sync", "export", "export-batch", "exportguild", "exportdm",
         "list-guilds", "list-channels", "list-dm",
     ])
     def test_subcommands_are_registered(self, command):
@@ -73,6 +73,45 @@ def test_accounts_use_selects_named_keychain_entry(monkeypatch, capsys):
     assert args.func(args) == 0
     assert selected == ['second']
     assert 'second' in capsys.readouterr().out
+
+
+def test_sync_cli_resumes_from_last_message_timestamp(isolated_home, fake_dce, tmp_path,
+                                                       monkeypatch):
+    import json
+
+    from discord_exporter.config import ConfigManager
+    from discord_exporter.store import SyncStore
+
+    config = ConfigManager()
+    config.set_token('synthetic-token')
+    config.set_dce_path(str(fake_dce))
+    seen_after = []
+
+    class FakeExporter:
+        def __init__(self, config):
+            pass
+
+        def export_channel(self, options):
+            seen_after.append(options.after)
+            message_id = '123456789012345678' if len(seen_after) == 1 else '123456789012345679'
+            options.output_path.write_text(json.dumps({
+                'channel': {'name': 'general'}, 'guild': {'id': '100'},
+                'messages': [{'id': message_id,
+                              'timestamp': '2026-12-16T08:00:01Z',
+                              'author': {'name': 'Tester'}, 'content': 'hello'}],
+            }))
+            return options.output_path
+
+    monkeypatch.setattr(cli, 'Exporter', FakeExporter)
+    database = tmp_path / 'sync.sqlite3'
+    args = cli.create_parser().parse_args([
+        'sync', '-c', '123456789012345678', '--database', str(database),
+    ])
+    assert args.func(args) == 0
+    assert args.func(args) == 0
+    assert seen_after == [None, '2026-12-16 08:00:00']
+    with SyncStore(database) as store:
+        assert store.connection.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
 
 
 # ---------------------------------------------------------------------------
