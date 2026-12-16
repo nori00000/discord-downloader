@@ -22,7 +22,7 @@ var Upload = (() => {
       if (!enabled) throw new Error('sociai 업로드 서버 연결은 아직 준비 중입니다.');
       const response = await fetcher(baseUrl + path, { method, body, credentials: 'omit', redirect: 'error',
         headers: { Authorization: 'Bearer ' + await getBearer(), ...headers } });
-      if (response.status === 401) { await session.remove('bearer'); throw new Error('sociai 연결이 만료되었습니다. 다시 연결하세요.'); }
+      if (response.status === 401) { await session.remove(['bearer', 'bearerExpiresAt']); throw new Error('sociai 연결이 만료되었습니다. 다시 연결하세요.'); }
       if (response.status === 409) throw new Error('다른 대상에 잠긴 이용권입니다. 추가 이용권을 확인하세요.');
       if (response.status === 413) throw new Error('이용권 용량을 초과했습니다. 추가 이용권을 확인하세요.');
       if (response.status === 422) throw new Error('서버 해시 대조에 실패했습니다.');

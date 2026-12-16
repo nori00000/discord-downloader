@@ -9,9 +9,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scripts = (await Promise.all(['uploader.js', 'upload.js', 'license.js'].map(name => readFile(path.join(root, name), 'utf8')))).join('\n');
 const values = new Map();
 const session = {
-  async get(key) { return { [key]: values.get(key) }; },
+  async get(key) { return Object.fromEntries((Array.isArray(key) ? key : [key]).map(k => [k, values.get(k)])); },
   async set(record) { for (const [key, value] of Object.entries(record)) values.set(key, value); },
-  async remove(key) { values.delete(key); }
+  async remove(key) { for (const k of Array.isArray(key) ? key : [key]) values.delete(k); }
 };
 const chrome = { storage: { session }, runtime: { getManifest: () => ({ version: '0.1.0' }) } };
 const { Upload, License } = runInNewContext(scripts + '\n({Upload, License})',
@@ -45,7 +45,7 @@ const api = async (url, options) => {
   if (p.endsWith('/complete')) { received.completed = JSON.parse(body); return reply(202, { bundle_id: 'B1' }); }
   throw Error('Unexpected path ' + p);
 };
-await session.set({ bearer: 'fake' });
+await session.set({ bearer: 'fake', bearerExpiresAt: Date.now() + 3600000 });
 const license = License.createClient({ enabled: true, fetcher: api, session });
 assert.equal((await license.checkEntitlement(target)).ticketNo, 'T1');
 assert.equal((await license.checkEntitlement(target)).ticketNo, 'T1');
