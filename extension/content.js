@@ -50,10 +50,11 @@
   }
   function collect() {
     if (!sameTarget()) return;
+    const expectedChannel = (state.target || target())?.split('/')[1];
     let lastAuthor = null;
     for (const node of document.querySelectorAll(SELECTORS.message)) {
       const match = node.id.match(/^chat-messages-(?:(\d+)-)?(\d+)$/);
-      if (!match || (match[1] && match[1] !== state.target?.split('/')[1])) continue;
+      if (!match || (match[1] && match[1] !== expectedChannel)) continue;
       const id = match[2], time = node.querySelector(SELECTORS.time)?.getAttribute('datetime') || null;
       const authorEl = node.querySelector(SELECTORS.author), reply = node.querySelector(SELECTORS.reply);
       const author = authorEl ? { display_name: txt(authorEl) || null,

@@ -122,6 +122,15 @@ try {
     return chrome.tabs.sendMessage(tab.id, { type: 'FINISH' });
   });
   assert.equal(empty.status, 'error'); assert.match(empty.errors.join(' '), /메시지 0건/);
+  await channel.goto('https://discord.com/channels/123/456?prefix-only=1');
+  assert.equal(await channel.locator('article[id^="chat-messages-456-"]').count(), 4);
+  assert.equal(await channel.locator('article[id^="chat-messages-100"]').count(), 0);
+  const prefixPopup = await context.newPage(); await prefixPopup.goto('chrome-extension://' + id + '/popup.html');
+  await prefixPopup.evaluate(() => { License.client = { checkEntitlement: async () => ({ allowed: true, ticketNo: 'fixture-only' }) }; });
+  await prefixPopup.locator('#agree').check(); await prefixPopup.locator('#start').click();
+  await prefixPopup.locator('#count').getByText('4개 메시지').waitFor();
+  assert.equal(await prefixPopup.locator('#error').isHidden(), true);
+  await prefixPopup.locator('#pause').click();
   await writeFile(path.join(output, 'test-result.txt'), '4 messages; chunk and attachment SHA256 matched; resumed after 503; complete called\n');
   console.log('fixture passed; 4 messages; chunk and attachment hashes match; resumed after 503');
 } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }

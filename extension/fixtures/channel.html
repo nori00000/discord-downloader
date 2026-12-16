@@ -5,7 +5,10 @@
 <article id="chat-messages-1000000000000001004" data-author-id="1000000000000000102"><b class="username">테스트 사용자 B</b><time datetime="2026-12-10T05:03:00.000Z">12월 10일</time><div id="message-content-1000000000000001004">네 번째 합성 메시지</div></article>
 </div><script>
 const scroller = document.getElementById('scroller');
-if (location.search.includes('virtual')) {
+if (location.search.includes('prefix-only')) {
+  for (const article of scroller.querySelectorAll('article')) article.id = article.id.replace('chat-messages-', 'chat-messages-456-');
+  scroller.scrollTop = 9999;
+} else if (location.search.includes('virtual')) {
   const all = Array.from({length: 6}, (_, i) => '<article id="chat-messages-456-' + (1000000000000001001n + BigInt(i)) + '" data-author-id="101"><b class="username">가상 작성자</b><time datetime="2026-12-10T05:0' + i + ':00.000Z">시각</time><div id="message-content-' + i + '">가상 메시지 ' + i + '</div></article>');
   const mount = () => { const first = Math.min(4, Math.round(scroller.scrollTop / 90));
     scroller.innerHTML = '<div style="height:' + (first * 100) + 'px"></div>' + all.slice(first, first + 2).join('') + '<div style="height:' + ((4-first) * 100) + 'px"></div>'; };
