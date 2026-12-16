@@ -71,7 +71,8 @@ class Exporter:
     Handles exporting Discord chat logs via DiscordChatExporter.Cli.
     """
 
-    def __init__(self, config: Optional[ConfigManager] = None):
+    def __init__(self, config: Optional[ConfigManager] = None,
+                 token_type: Optional[str] = None):
         """
         Initialize the exporter.
 
@@ -79,6 +80,9 @@ class Exporter:
             config: Optional ConfigManager instance. Creates new one if not provided.
         """
         self.config = config or ConfigManager()
+        self.token_type = token_type or self.config.get_token_type()
+        if self.token_type not in ('user', 'bot'):
+            raise ValueError('토큰 종류는 user 또는 bot이어야 합니다.')
         self._token: Optional[str] = None
         self._dce_path: Optional[str] = None
         self._current_process: Optional[subprocess.Popen] = None
@@ -189,6 +193,8 @@ class Exporter:
         """
         dce_path = self._get_dce_path()
         cmd = [dce_path, subcommand]
+        if self.token_type == 'bot':
+            cmd.append('--bot')
 
         # Channel or Guild ID
         if options.channel_id:
@@ -908,6 +914,8 @@ class Exporter:
         token = self._get_token()
 
         cmd = [dce_path, 'guilds']
+        if self.token_type == 'bot':
+            cmd.append('--bot')
         result = self._run_command(cmd)
 
         return sanitize_error_message(result.stdout, token)
@@ -931,6 +939,8 @@ class Exporter:
         cmd = [dce_path, 'channels', '-g', guild_id,
                '--include-threads', include_threads,
                '--include-vc', str(include_vc)]
+        if self.token_type == 'bot':
+            cmd.append('--bot')
         result = self._run_command(cmd)
 
         return sanitize_error_message(result.stdout, token)
@@ -946,6 +956,8 @@ class Exporter:
         token = self._get_token()
 
         cmd = [dce_path, 'dm']
+        if self.token_type == 'bot':
+            cmd.append('--bot')
         result = self._run_command(cmd)
 
         return sanitize_error_message(result.stdout, token)

@@ -121,11 +121,11 @@ def cmd_setup(args: argparse.Namespace) -> int:
             change = input("토큰을 변경하시겠습니까? (y/N): ").strip().lower()
             if change == 'y':
                 token = prompt_for_token()
-                config.set_token(token)
+                config.set_token(token, args.token_type or config.get_token_type())
                 print_success("토큰이 저장되었습니다.")
         else:
             token = prompt_for_token()
-            config.set_token(token)
+            config.set_token(token, args.token_type or 'user')
             print_success("토큰이 저장되었습니다.")
     except RuntimeError as exc:
         print_error(str(exc))
@@ -164,7 +164,7 @@ def cmd_accounts(args: argparse.Namespace) -> int:
     try:
         if args.add:
             token = prompt_for_token()
-            config.set_account_token(args.add, token)
+            config.set_account_token(args.add, token, args.token_type or 'user')
             config.set_active_account(args.add)
             print_success(f"계정 {args.add} 저장 및 선택 완료")
         elif args.use:
@@ -173,7 +173,7 @@ def cmd_accounts(args: argparse.Namespace) -> int:
         else:
             for name in config.list_accounts():
                 marker = "*" if name == config.active_account else " "
-                print(f"{marker} {name}")
+                print(f"{marker} {name} ({config.get_token_type(name)})")
     except (RuntimeError, ValueError) as exc:
         print_error(str(exc))
         return 1
@@ -199,7 +199,12 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 state = store.get_state(account, channel_id)
                 with tempfile.TemporaryDirectory(prefix='discord-sync-') as temporary:
                     output = Path(temporary) / f'{channel_id}.json'
-                    exporter = Exporter(config)
+                    if args.token_type or args.account:
+                        exporter = Exporter(
+                            config, token_type=args.token_type or config.get_token_type(account),
+                        )
+                    else:
+                        exporter = Exporter(config)
                     exporter._token = token
                     exporter.export_channel(ExportOptions(
                         channel_id=channel_id, export_format=ExportFormat.JSON,
@@ -223,6 +228,12 @@ def cmd_sync(args: argparse.Namespace) -> int:
     except (ValueError, RuntimeError, OSError) as exc:
         print_error(sanitize_error_message(str(exc), token if 'token' in locals() else None))
         return 1
+
+
+def exporter_for_args(config: ConfigManager, args: argparse.Namespace) -> Exporter:
+    """Use a one-command token kind override without changing saved settings."""
+    token_type = getattr(args, 'token_type', None)
+    return Exporter(config, token_type=token_type) if token_type else Exporter(config)
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -257,7 +268,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     options.channel_id = channel_id
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output_path = exporter.export_channel(options)
         print_success(f"내보내기 완료: {output_path}")
         return 0
@@ -278,7 +289,7 @@ def cmd_export_batch(args: argparse.Namespace) -> int:
         return 1
 
     def export(channel_id: str) -> Path:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         return exporter.export_channel(replace(options, channel_id=channel_id))
 
     def report(event: JobEvent) -> None:
@@ -328,7 +339,7 @@ def cmd_exportguild(args: argparse.Namespace) -> int:
     options.guild_id = guild_id
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output_path = exporter.export_guild(options)
         print_success(f"서버 내보내기 완료: {output_path}")
         return 0
@@ -352,7 +363,7 @@ def cmd_exportdm(args: argparse.Namespace) -> int:
     options.include_threads = None
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output_path = exporter.export_dm(options)
         print_success(f"DM 내보내기 완료: {output_path}")
         return 0
@@ -367,7 +378,7 @@ def cmd_list_guilds(args: argparse.Namespace) -> int:
     ensure_configured(config)
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output = exporter.list_guilds()
         print(output)
         return 0
@@ -404,7 +415,7 @@ def cmd_list_channels(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output = exporter.list_channels(guild_id)
         print(output)
         return 0
@@ -419,7 +430,7 @@ def cmd_list_dm(args: argparse.Namespace) -> int:
     ensure_configured(config)
 
     try:
-        exporter = Exporter(config)
+        exporter = exporter_for_args(config, args)
         output = exporter.list_dm_channels()
         print(output)
         return 0
@@ -440,6 +451,10 @@ CLI_FORMATS = [
 
 def add_common_export_args(parser: argparse.ArgumentParser) -> None:
     """Add common export arguments to a parser."""
+    parser.add_argument(
+        '--token-type', choices=['user', 'bot'],
+        help='이번 명령에 사용할 토큰 종류 (기본값: 저장된 계정 종류)',
+    )
     parser.add_argument(
         '-f', '--format',
         default='html',
@@ -545,12 +560,16 @@ def create_parser() -> argparse.ArgumentParser:
         '--dce-path',
         help='DiscordChatExporter.Cli 실행 파일 경로'
     )
+    setup_parser.add_argument('--token-type', choices=['user', 'bot'],
+                              help='저장할 토큰 종류 (기본값: user)')
     setup_parser.set_defaults(func=cmd_setup)
 
     accounts_parser = subparsers.add_parser('accounts', help='키체인 계정 추가·선택·조회')
     accounts_action = accounts_parser.add_mutually_exclusive_group()
     accounts_action.add_argument('--add', metavar='NAME', help='새 계정 토큰을 숨겨서 입력')
     accounts_action.add_argument('--use', metavar='NAME', help='등록된 계정 선택')
+    accounts_parser.add_argument('--token-type', choices=['user', 'bot'],
+                                 help='--add로 저장할 토큰 종류 (기본값: user)')
     accounts_parser.set_defaults(func=cmd_accounts)
 
     sync_parser = subparsers.add_parser('sync', help='채널 JSON을 SQLite에 증분 동기화')
@@ -558,6 +577,8 @@ def create_parser() -> argparse.ArgumentParser:
                              help='서버 또는 DM 채널 ID (여러 번 지정 가능)')
     sync_parser.add_argument('--account', help='키체인 계정 이름 (기본: 현재 계정)')
     sync_parser.add_argument('--database', help='SQLite 파일 경로')
+    sync_parser.add_argument('--token-type', choices=['user', 'bot'],
+                             help='이번 동기화에 사용할 토큰 종류')
     sync_parser.set_defaults(func=cmd_sync)
 
     # Export command
@@ -615,6 +636,7 @@ def create_parser() -> argparse.ArgumentParser:
         'list-guilds',
         help='접근 가능한 서버 목록 조회'
     )
+    list_guilds_parser.add_argument('--token-type', choices=['user', 'bot'])
     list_guilds_parser.set_defaults(func=cmd_list_guilds)
 
     # List channels command
@@ -622,6 +644,7 @@ def create_parser() -> argparse.ArgumentParser:
         'list-channels',
         help='서버의 채널 목록 조회'
     )
+    list_channels_parser.add_argument('--token-type', choices=['user', 'bot'])
     channels_input = list_channels_parser.add_mutually_exclusive_group(required=True)
     channels_input.add_argument(
         '--url',
@@ -638,6 +661,7 @@ def create_parser() -> argparse.ArgumentParser:
         'list-dm',
         help='DM 채널 목록 조회'
     )
+    list_dm_parser.add_argument('--token-type', choices=['user', 'bot'])
     list_dm_parser.set_defaults(func=cmd_list_dm)
 
     return parser

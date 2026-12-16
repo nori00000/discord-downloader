@@ -15,6 +15,13 @@ from discord_exporter.utils import ExportFormat
 # ---------------------------------------------------------------------------
 
 class TestParser:
+    def test_bot_token_type_is_selectable_for_setup_and_export(self):
+        parser = cli.create_parser()
+        assert parser.parse_args(['accounts', '--add', 'archivebot',
+                                  '--token-type', 'bot']).token_type == 'bot'
+        assert parser.parse_args(['export', '-c', '123456789012345678',
+                                  '--token-type', 'bot']).token_type == 'bot'
+
     def test_parser_builds(self):
         assert cli.create_parser() is not None
 
@@ -73,6 +80,30 @@ def test_accounts_use_selects_named_keychain_entry(monkeypatch, capsys):
     assert args.func(args) == 0
     assert selected == ['second']
     assert 'second' in capsys.readouterr().out
+
+
+def test_export_token_type_override_reaches_exporter(monkeypatch, tmp_path):
+    selected = []
+
+    class FakeConfig:
+        def get_token(self):
+            return 'synthetic-token'
+
+    class FakeExporter:
+        def __init__(self, config, token_type=None):
+            selected.append(token_type)
+
+        def export_channel(self, options):
+            return tmp_path / 'archive.json'
+
+    monkeypatch.setattr(cli, 'ConfigManager', FakeConfig)
+    monkeypatch.setattr(cli, 'ensure_configured', lambda config: None)
+    monkeypatch.setattr(cli, 'Exporter', FakeExporter)
+    args = cli.create_parser().parse_args([
+        'export', '-c', '123456789012345678', '--token-type', 'bot', '--format', 'json',
+    ])
+    assert args.func(args) == 0
+    assert selected == ['bot']
 
 
 def test_sync_cli_resumes_from_last_message_timestamp(isolated_home, fake_dce, tmp_path,

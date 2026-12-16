@@ -31,7 +31,7 @@ Made by [nori00000](https://github.com/nori00000) · Hacker Farm · [sociai.org]
 - 다양한 출력 형식: HTML, TXT, JSON, CSV, **Markdown (Obsidian 호환)**
 - 날짜 범위 지정 내보내기 (단일 채널/서버/DM)
 - 서버 전체(guild) / DM 전체 일괄 내보내기
-- 토큰 안전 저장 (로컬 파일, `chmod 600`, 외부 전송 없음)
+- 사용자·봇 토큰 선택 및 운영체제 키체인 저장
 - GUI: 채널 목록 조회 및 다중 채널 배치 내보내기
 - GUI: 미디어 다운로드 후 아바타/이모지 자동 정리 옵션
 - GUI (tkinter) / CLI 두 가지 인터페이스
@@ -154,7 +154,7 @@ discord-exporter-gui
 ### GUI 사용 절차
 
 1. **초기 설정** (최초 1회)
-   - 상태바에서 "토큰 설정" 클릭 → Discord 토큰 입력
+   - 상태바에서 "토큰 설정" 클릭 → 사용자 또는 봇 토큰 선택 → 토큰 입력
    - DCE는 처음 실행할 때 자동으로 준비됩니다. 자동 준비에 실패할 때만 "찾아보기"로 파일을 선택합니다.
 
 2. **내보내기 실행**
@@ -189,6 +189,20 @@ URL 형식: `https://discord.com/channels/서버ID/채널ID`
 ---
 
 ## CLI 사용법
+
+### 봇 토큰 사용
+
+서버에서 승인받은 봇을 초대한 뒤 Discord Developer Portal에서 발급한 봇 토큰을 등록합니다. GUI에서는 **토큰 설정 → 봇**을 선택합니다. CLI에서는 아래처럼 계정 종류를 저장하거나 명령마다 `--token-type bot`을 지정합니다. 토큰은 명령줄 인자로 넣지 않습니다.
+
+```bash
+discord-exporter accounts --add archivebot --token-type bot
+discord-exporter accounts --use archivebot
+discord-exporter export -c 123456789012345678 --format json
+# 환경변수 DISCORD_TOKEN을 사용하는 한 번의 명령에서도 종류 선택 가능
+discord-exporter export -c 123456789012345678 --token-type bot --format json
+```
+
+봇은 자신이 들어간 서버에서 읽기 권한이 있는 채널만 내보낼 수 있습니다. DM 내보내기는 사용자 계정 경로를 사용하세요. DCE 2.48.0에서 `--bot`은 호환용 옵션이며 토큰 종류는 DCE가 판별합니다. 선택한 종류는 계정 설정과 CLI 호출 계약에 보존됩니다.
 
 ### 단일 채널 내보내기
 
@@ -312,7 +326,7 @@ Markdown 내보내기는 내부적으로 DCE의 JSON 익스포트를 돌린 뒤 
 - `config.json` - 계정 이름과 DCE 경로 등 비밀이 아닌 설정
 - `.env` - 기존 경로 설정과의 호환용 파일 (새 토큰은 기록하지 않음)
 
-토큰은 macOS 키체인 또는 Windows 자격 증명 관리자에 저장합니다. 기존 설정 파일에 토큰이 있다면 키체인이 사용 가능할 때 옮기고 원래 파일에서 제거합니다. CLI에서는 `discord-exporter accounts --add NAME`으로 계정을 추가하고 `discord-exporter accounts --use NAME`으로 전환합니다.
+토큰은 macOS 키체인 또는 Windows 자격 증명 관리자에 저장합니다. 기존 설정 파일에 토큰이 있다면 키체인이 사용 가능할 때 옮기고 원래 파일에서 제거합니다. CLI에서는 `discord-exporter accounts --add NAME --token-type user|bot`으로 계정을 추가하고 `discord-exporter accounts --use NAME`으로 전환합니다. 기존 계정은 사용자 토큰으로 간주합니다.
 
 ## 출력 파일명
 
