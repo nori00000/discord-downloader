@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import platform
 import zipfile
 
@@ -33,7 +34,8 @@ def test_first_run_installs_and_reuses_dce(isolated_home, monkeypatch):
     release = {"tag_name": "2.48", "assets": [{"name": name, "browser_download_url": url}]}
     archive_bytes = io.BytesIO()
     with zipfile.ZipFile(archive_bytes, "w") as archive:
-        archive.writestr("DiscordChatExporter.Cli", "fake executable")
+        executable = "DiscordChatExporter.Cli.exe" if os.name == "nt" else "DiscordChatExporter.Cli"
+        archive.writestr(executable, "fake executable")
         archive.writestr("companion.dat", "required companion")
 
     calls = []
