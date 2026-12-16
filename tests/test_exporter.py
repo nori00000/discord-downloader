@@ -137,7 +137,7 @@ def test_multi_channel_markdown_converts_every_json(tmp_path, monkeypatch, opera
         assert output.suffix == ".json"
         seen["output"] = output
         for relative in ("first.json", "category/second.json"):
-            artifact = output.parent / relative
+            artifact = output.parents[2] / "Server" / "Category" / relative
             artifact.parent.mkdir(parents=True, exist_ok=True)
             artifact.write_text('{"guild":{"name":"Test"},"channel":{"name":"general"},"messages":[]}', encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
@@ -146,7 +146,7 @@ def test_multi_channel_markdown_converts_every_json(tmp_path, monkeypatch, opera
     options = ExportOptions(guild_id="100" if operation == "guild" else None,
                             export_format=ExportFormat.MARKDOWN, output_dir=tmp_path)
     result = ex.export_guild(options) if operation == "guild" else ex.export_dm(options)
-    assert seen["output"].parent == result
+    assert seen["output"].parents[2] == result
     assert len(list(result.rglob("*.md"))) == 2
     assert not list(result.rglob("*.json"))
 
@@ -235,7 +235,9 @@ def test_default_html_returns_actual_dce_filename(tmp_path, monkeypatch):
         "import sys\n"
         "from pathlib import Path\n"
         "template = Path(sys.argv[sys.argv.index('-o') + 1])\n"
-        "(template.parent / 'general.html').write_text('exported')\n"
+        "artifact = template.parents[2] / 'Server' / 'Category' / 'general [123].html'\n"
+        "artifact.parent.mkdir(parents=True, exist_ok=True)\n"
+        "artifact.write_text('exported')\n"
     )
     output_dir = tmp_path / "output"
     output_dir.mkdir()
@@ -251,7 +253,50 @@ def test_default_html_returns_actual_dce_filename(tmp_path, monkeypatch):
         channel_id="123456789012345678", export_format=ExportFormat.HTML_DARK,
         output_dir=output_dir,
     ))
-    assert result == output_dir / "general.html"
+    assert result == output_dir / "Server" / "Category" / "general [123].html"
+
+
+def test_repeated_channel_export_adds_suffix_without_overwrite(tmp_path, monkeypatch):
+    ex = _make_exporter(Path(sys.executable))
+
+    def fake_run(cmd):
+        template = Path(cmd[cmd.index('-o') + 1])
+        artifact = template.parents[2] / 'Server' / 'Category' / 'general [123].html'
+        artifact.parent.mkdir(parents=True)
+        artifact.write_text('new export', encoding='utf-8')
+        return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')
+
+    monkeypatch.setattr(ex, '_run_command', fake_run)
+    original = tmp_path / 'Server' / 'Category' / 'general [123].html'
+    original.parent.mkdir(parents=True)
+    original.write_text('old export', encoding='utf-8')
+    result = ex.export_channel(ExportOptions(channel_id='123', output_dir=tmp_path))
+    assert result == original.with_name('general [123] (2).html')
+    assert original.read_text(encoding='utf-8') == 'old export'
+    assert result.read_text(encoding='utf-8') == 'new export'
+
+
+def test_media_bundle_is_preserved_when_channel_name_collides(tmp_path, monkeypatch):
+    ex = _make_exporter(Path(sys.executable))
+
+    def fake_run(cmd):
+        template = Path(cmd[cmd.index('-o') + 1])
+        base = template.parents[2] / 'Server' / 'Category'
+        base.mkdir(parents=True)
+        (base / 'general [123].html').write_text('new export')
+        assets = base / 'general [123]_Files'
+        assets.mkdir()
+        (assets / 'image.png').write_bytes(b'picture')
+        return subprocess.CompletedProcess(cmd, 0, stdout='', stderr='')
+
+    monkeypatch.setattr(ex, '_run_command', fake_run)
+    previous = tmp_path / 'Server' / 'Category' / 'general [123].html'
+    previous.parent.mkdir(parents=True)
+    previous.write_text('old export')
+    result = ex.export_channel(ExportOptions(channel_id='123', output_dir=tmp_path, media=True))
+    assert result != previous
+    assert previous.read_text() == 'old export'
+    assert (result.parent / 'general [123]_Files' / 'image.png').read_bytes() == b'picture'
 
 
 class TestExportChannelMarkdown:
@@ -262,7 +307,8 @@ class TestExportChannelMarkdown:
             "import sys\n"
             "from pathlib import Path\n"
             "output_path = Path(sys.argv[sys.argv.index('-o') + 1])\n"
-            "output_path = output_path.with_name('dce-output.json')\n"
+            "output_path = output_path.parents[2] / 'Server' / 'Category' / 'dce-output.json'\n"
+            "output_path.parent.mkdir(parents=True, exist_ok=True)\n"
             "output_path.write_text(\n"
             "'{\"guild\": {\"name\": \"Test\"}, \"channel\": {\"name\": \"general\"}, \"messages\": []}', "
             "encoding='utf-8')\n"
@@ -290,7 +336,7 @@ class TestExportChannelMarkdown:
             )
         )
 
-        assert result == output_dir / "dce-output.md"
+        assert result == output_dir / "Server" / "Category" / "dce-output.md"
         assert result.read_text(encoding="utf-8").startswith("# general")
         assert not (output_dir / "dce-output.json").exists()
         assert future_json.read_text(encoding="utf-8") == '{"do": "not touch"}'
@@ -323,7 +369,7 @@ class TestExportChannelMarkdown:
             "from pathlib import Path\n"
             "output_path = Path(sys.argv[sys.argv.index('-o') + 1])\n"
             "for name in ('first.json', 'second.json'):\n"
-            "    (output_path.parent / name).write_text('{}', encoding='utf-8')\n"
+            "    (output_path.parents[2] / name).write_text('{}', encoding='utf-8')\n"
         )
         output_dir = tmp_path / "output"
         ex = _make_exporter(Path(sys.executable))
@@ -342,8 +388,8 @@ class TestExportChannelMarkdown:
                     output_dir=output_dir,
                 )
             )
-        assert (output_dir / "first.json").exists()
-        assert (output_dir / "second.json").exists()
+        assert not (output_dir / "first.json").exists()
+        assert not (output_dir / "second.json").exists()
 
     def test_explicit_json_output_is_converted_to_markdown(self, tmp_path, monkeypatch):
         runner = tmp_path / "fake_dce.py"

@@ -5,13 +5,16 @@ Handles the actual invocation of DiscordChatExporter.Cli.
 """
 
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
 from .config import ConfigManager
+from .core.errors import ErrorCode, classify_dce_error
 from .utils import (
     ExportFormat,
     LogCallback,
@@ -43,7 +46,10 @@ class ExportOptions:
 
 class ExportError(Exception):
     """Exception raised when export fails."""
-    pass
+
+    def __init__(self, message: str, code: ErrorCode = ErrorCode.UNKNOWN):
+        super().__init__(message)
+        self.code = code
 
 
 class ExportCancelled(ExportError):
@@ -77,6 +83,7 @@ class Exporter:
         self._dce_path: Optional[str] = None
         self._current_process: Optional[subprocess.Popen] = None
         self._cancelled = False
+        self._last_error_code = ErrorCode.UNKNOWN
 
     def cancel(self):
         """Cancel the current export operation."""
@@ -100,6 +107,7 @@ class Exporter:
         """Reset cancel state for new export."""
         self._cancelled = False
         self._current_process = None
+        self._last_error_code = ErrorCode.UNKNOWN
 
     @staticmethod
     def _prepare_output_dir(path) -> Path:
@@ -377,6 +385,9 @@ class Exporter:
             if self._cancelled:
                 return -1  # Indicate cancellation
 
+            if process.returncode != 0:
+                self._last_error_code = classify_dce_error("\n".join(stderr_lines + stdout_lines))
+
             return process.returncode
 
         except FileNotFoundError as e:
@@ -440,7 +451,8 @@ class Exporter:
                 raise ExportError(
                     f"Export failed with code {result.returncode}.\n"
                     f"Output: {stdout}\n"
-                    f"Error: {stderr}"
+                    f"Error: {stderr}",
+                    code=classify_dce_error(stderr + "\n" + stdout),
                 )
 
             return result
@@ -452,6 +464,8 @@ class Exporter:
                 f"Could not execute DCE at: {cmd[0]}\n"
                 "Please verify the path is correct and the file is executable."
             ) from e
+        except ExportError:
+            raise
         except Exception as e:
             sanitized_msg = sanitize_error_message(str(e), token)
             raise ExportError(f"Export failed: {sanitized_msg}") from e
@@ -481,6 +495,9 @@ class Exporter:
 
         # Use default callback if none provided
         callback = log_callback or default_log_callback
+
+        if not options.output_path:
+            return self._export_default_channel(options, callback, bool(log_callback))
 
         # Check if Markdown conversion is needed
         is_markdown = options.export_format == ExportFormat.MARKDOWN
@@ -549,7 +566,8 @@ class Exporter:
 
             if return_code != 0:
                 raise ExportError(
-                    f"내보내기 실패 (종료 코드: {return_code})"
+                    f"내보내기 실패 (종료 코드: {return_code})",
+                    code=self._last_error_code,
                 )
         else:
             result = self._run_command(cmd)
@@ -617,6 +635,91 @@ class Exporter:
 
         return final_path
 
+    def _export_default_channel(
+        self, options: ExportOptions, callback: LogCallback, streaming: bool,
+    ) -> Path:
+        """Stage a templated export so an existing destination is never overwritten."""
+        output_dir = self._prepare_output_dir(options.output_dir)
+        is_markdown = options.export_format == ExportFormat.MARKDOWN
+        extension = '.json' if is_markdown else options.export_format.get_extension()
+
+        with tempfile.TemporaryDirectory(prefix='.discord-export-', dir=output_dir) as staging:
+            stage_root = Path(staging)
+            template = stage_root / '%G' / '%T' / f'%C [%c]{extension}'
+            staged_options = replace(options, output_path=template)
+            cmd = self._build_command('export', staged_options)
+            callback(LogEvent(level=LogLevel.INFO, message=f"채널 내보내기 시작: {options.channel_id}"))
+
+            if streaming:
+                return_code = self._run_command_streaming(cmd, callback)
+                if self._cancelled:
+                    raise ExportCancelled("내보내기가 중지되었습니다.")
+                if return_code != 0:
+                    raise ExportError(
+                        f"내보내기 실패 (종료 코드: {return_code})",
+                        code=self._last_error_code,
+                    )
+            else:
+                self._run_command(cmd)
+
+            files = [path for path in stage_root.rglob(f'*{extension}') if path.is_file()]
+            if len(files) != 1:
+                if is_markdown:
+                    detail = ("DCE가 생성한 JSON 내보내기 파일을 찾을 수 없습니다." if not files else
+                              "DCE가 생성한 JSON 내보내기 파일이 여러 개여서 변환할 수 없습니다.")
+                else:
+                    detail = "DCE가 생성한 내보내기 파일을 하나로 확인할 수 없습니다."
+                raise ExportError(detail)
+            source = files[0]
+            if is_markdown:
+                markdown_path = source.with_suffix('.md')
+                convert_json_to_markdown(source, markdown_path)
+                source.unlink()
+                source = markdown_path
+
+            relative = source.relative_to(stage_root)
+            if options.media:
+                # Media URLs are relative to the exported file. Keep the whole
+                # bundle together, including assets DCE placed beside it.
+                target_root = output_dir
+                if any((target_root / path.relative_to(stage_root)).exists()
+                       for path in stage_root.rglob('*') if path.is_file()):
+                    suffix = 2
+                    target_root = output_dir / f'channel-{options.channel_id} ({suffix})'
+                    while target_root.exists():
+                        suffix += 1
+                        target_root = output_dir / f'channel-{options.channel_id} ({suffix})'
+                for staged_file in stage_root.rglob('*'):
+                    if staged_file.is_file():
+                        target = target_root / staged_file.relative_to(stage_root)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with staged_file.open('rb') as reader, target.open('xb') as writer:
+                            shutil.copyfileobj(reader, writer)
+                destination = target_root / relative
+            else:
+                destination = output_dir / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                suffix = 2
+                while True:
+                    created = False
+                    try:
+                        with source.open('rb') as reader, destination.open('xb') as writer:
+                            created = True
+                            shutil.copyfileobj(reader, writer)
+                        break
+                    except FileExistsError:
+                        destination = output_dir / relative.with_name(
+                            f'{relative.stem} ({suffix}){relative.suffix}'
+                        )
+                        suffix += 1
+                    except Exception:
+                        if created:
+                            destination.unlink(missing_ok=True)
+                        raise
+
+        callback(LogEvent(level=LogLevel.SUCCESS, message=f"완료: {destination}"))
+        return destination
+
     def export_guild(
         self,
         options: ExportOptions,
@@ -657,7 +760,7 @@ class Exporter:
 
         # DCE does not produce Markdown. Convert every exported JSON afterward.
         extension = '.json' if options.export_format == ExportFormat.MARKDOWN else options.export_format.get_extension()
-        options.output_path = output_dir / f"%C{extension}"
+        options.output_path = output_dir / '%G' / '%T' / f'%C [%c]{extension}'
 
         callback(LogEvent(
             level=LogLevel.INFO,
@@ -686,7 +789,8 @@ class Exporter:
 
             if return_code != 0:
                 raise ExportError(
-                    f"내보내기 실패 (종료 코드: {return_code})"
+                    f"내보내기 실패 (종료 코드: {return_code})",
+                    code=self._last_error_code,
                 )
         else:
             result = self._run_command(cmd)
@@ -734,10 +838,14 @@ class Exporter:
 
         timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
         output_dir = parent_dir / f"dm-export-{timestamp}"
-        output_dir.mkdir(parents=True, exist_ok=True)
+        suffix = 2
+        while output_dir.exists():
+            output_dir = parent_dir / f"dm-export-{timestamp} ({suffix})"
+            suffix += 1
+        output_dir.mkdir(parents=True)
 
         extension = '.json' if options.export_format == ExportFormat.MARKDOWN else options.export_format.get_extension()
-        options.output_path = output_dir / f"%G - %C{extension}"
+        options.output_path = output_dir / '%G' / '%T' / f'%C [%c]{extension}'
 
         callback(LogEvent(
             level=LogLevel.INFO,
@@ -760,7 +868,8 @@ class Exporter:
 
             if return_code != 0:
                 raise ExportError(
-                    f"내보내기 실패 (종료 코드: {return_code})"
+                    f"내보내기 실패 (종료 코드: {return_code})",
+                    code=self._last_error_code,
                 )
         else:
             result = self._run_command(cmd)

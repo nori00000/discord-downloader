@@ -4,7 +4,7 @@
 
 1. [최신 릴리스](https://github.com/nori00000/discord-downloader/releases/latest)에서 내 운영체제 파일을 받습니다. Windows x64는 `.exe`, macOS Apple Silicon은 `macos-arm64.zip`, Intel Mac은 `macos-x64.zip`입니다.
 2. Windows는 `.exe`를 더블클릭하고, Mac은 ZIP을 풀어 `DiscordExporter.app`을 엽니다. 처음 실행할 때 DCE가 자동으로 설치되므로 인터넷 연결이 필요합니다.
-3. GUI의 **토큰 설정**을 눌러 Discord 토큰을 넣고 내보냅니다. 토큰은 Discord에서 개발자 도구(F12, Mac은 Cmd+Option+I) → Network → 채널 클릭 → `messages` 요청 → Headers의 `authorization` 값에서 얻을 수 있습니다. 토큰을 다른 사람에게 보내지 마세요.
+3. GUI의 **토큰 설정**을 눌러 Discord 토큰을 넣고 내보냅니다. 토큰은 **Discord 웹 브라우저**에서 개발자 도구(F12, Mac은 Cmd+Option+I) → Network → 채널 클릭 → `messages` 요청 → Headers의 `authorization` 값에서 얻을 수 있습니다. 데스크톱 앱에서는 이 안내를 따르지 마세요. 토큰을 다른 사람에게 보내지 마세요.
 
 Mac에서 “확인되지 않은 개발자” 경고가 나오면 앱을 우클릭해 **열기**를 선택하세요.
 
@@ -128,7 +128,7 @@ $env:DCE_PATH = "C:\Tools\DiscordChatExporter\DiscordChatExporter.Cli.exe"
 
 ## Discord 토큰 얻기
 
-1. Discord 웹/앱에서 개발자 도구 열기 (F12 또는 Cmd+Option+I)
+1. Discord를 웹 브라우저에서 열고 개발자 도구 열기 (F12 또는 Cmd+Option+I)
 2. Network 탭 선택
 3. 아무 채널 클릭
 4. `messages` 요청 찾기
