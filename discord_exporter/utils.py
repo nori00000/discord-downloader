@@ -440,7 +440,11 @@ def generate_guild_output_filename(
 
     # Create a subdirectory for guild exports
     guild_dir = output_dir / f"guild-{guild_id}-{timestamp}"
-    guild_dir.mkdir(parents=True, exist_ok=True)
+    suffix = 2
+    while guild_dir.exists():
+        guild_dir = output_dir / f"guild-{guild_id}-{timestamp} ({suffix})"
+        suffix += 1
+    guild_dir.mkdir(parents=True)
 
     return guild_dir
 
@@ -788,7 +792,14 @@ def parse_dce_error(message: str) -> tuple[str, str]:
 
     # Check each pattern
     for pattern, (error_type, description) in error_patterns.items():
-        if pattern in message_lower:
+        if pattern.isdigit():
+            matched = re.search(
+                rf'\b(?:http(?:/[\d.]+)?\s*|status(?:\s+code)?\s*[:=]?\s*|error\s+code\s*[:=]?\s*){pattern}\b',
+                message_lower,
+            )
+        else:
+            matched = re.search(rf'(?<!\w){re.escape(pattern)}(?!\w)', message_lower)
+        if matched:
             return (error_type, description)
 
     # Default: return original message

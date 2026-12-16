@@ -7,7 +7,9 @@ A cross-platform GUI wrapper for DiscordChatExporter.Cli.
 
 import os
 import queue
+import re
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from datetime import datetime
@@ -16,6 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Optional
 
 from .config import ConfigManager
+from .core.errors import ErrorCode
 from .dce_install import install_latest
 from .exporter import (
     DCENotFoundError,
@@ -93,6 +96,7 @@ class DiscordExporterGUI:
         self.include_threads = tk.StringVar(value="all")  # "none", "active", "all"
         self.is_running = False
         self._batch_cancel = False
+        self._progress_count = None
 
         # Parsed URL state
         self.parsed_url: Optional[ParsedDiscordUrl] = None
@@ -660,8 +664,10 @@ class DiscordExporterGUI:
                 self.root.after(0, lambda c=channels: self._on_channel_list_complete(c, start_time))
 
             except Exception as e:
-                error_msg = str(e)
-                self.root.after(0, lambda msg=error_msg: self._on_channel_list_error(msg))
+                error_msg = sanitize_error_message(str(e), self.config.get_token())
+                code = e.code if isinstance(e, ExportError) else ErrorCode.UNKNOWN
+                self.root.after(0, lambda msg=error_msg, err_code=code:
+                                self._on_channel_list_error(msg, err_code))
 
         threading.Thread(target=fetch_channels, daemon=True).start()
 
@@ -675,11 +681,14 @@ class DiscordExporterGUI:
         self._log(f"채널 조회 완료 ({elapsed}초 소요)", "SUCCESS")
         self._update_export_target()
 
-    def _on_channel_list_error(self, error):
+    def _on_channel_list_error(self, error, code=ErrorCode.UNKNOWN):
         """Handle channel list fetch error."""
         self._channel_list_loading = False
         self._log(f"채널 목록 조회 실패: {error}", "ERROR")
         self._update_export_target()
+        if code == ErrorCode.AUTH:
+            self._prompt_for_token()
+            self._update_status_bar()
 
     def _populate_channel_tree(self, channels: list):
         """Populate the channel tree with channel data."""
@@ -917,12 +926,30 @@ class DiscordExporterGUI:
         self.is_running = running
 
         if running:
+            self._progress_count = None
+            self._started_at = time.monotonic()
             self.btn_export.config(state=tk.DISABLED)
             self.btn_stop.config(state=tk.NORMAL)
             self.lbl_status.config(text="실행 중...", foreground="blue")
+            self.root.after(1000, self._update_progress_clock)
         else:
             self.btn_export.config(state=tk.NORMAL)
             self.btn_stop.config(state=tk.DISABLED)
+
+    def _update_progress_clock(self):
+        if not self.is_running:
+            return
+        if self._batch_cancel:
+            self.root.after(1000, self._update_progress_clock)
+            return
+        elapsed = int(time.monotonic() - self._started_at)
+        if self._progress_count:
+            current, total = self._progress_count
+            status = f"진행 중: {current}/{total}개 · {elapsed}초"
+        else:
+            status = f"내보내기 진행 중 · {elapsed}초"
+        self.lbl_status.config(text=status, foreground="blue")
+        self.root.after(1000, self._update_progress_clock)
 
     def _on_stop(self):
         """Handle stop button click."""
@@ -1092,10 +1119,13 @@ class DiscordExporterGUI:
                         )
                     elif item.get("type") == "cancelled":
                         self._on_export_cancelled()
+                    elif item.get("type") == "progress":
+                        self._progress_count = (item["current"], item["total"])
                     elif item.get("type") == "error":
                         self._on_export_error(
                             item.get("error"),
-                            item.get("solution")
+                            item.get("solution"),
+                            item.get("code"),
                         )
 
         except queue.Empty:
@@ -1302,6 +1332,7 @@ class DiscordExporterGUI:
                 return
 
             self._batch_current = i + 1
+            self.log_queue.put({"type": "progress", "current": i + 1, "total": self._batch_total})
             self.log_queue.put(LogEvent(
                 level=LogLevel.INFO,
                 message=f"[{self._batch_current}/{self._batch_total}] 채널 {channel_id} 내보내기 중..."
@@ -1337,6 +1368,19 @@ class DiscordExporterGUI:
             except ExportCancelled:
                 self.log_queue.put({"type": "cancelled"})
                 return
+            except ExportError as e:
+                error_msg = sanitize_error_message(str(e), self.config.get_token())
+                if e.code == ErrorCode.AUTH:
+                    self._batch_cancel = True
+                    self.log_queue.put({
+                        "type": "error", "error": error_msg,
+                        "solution": self.ERROR_SOLUTIONS["token"], "code": ErrorCode.AUTH,
+                    })
+                    return
+                self.log_queue.put(LogEvent(
+                    level=LogLevel.ERROR,
+                    message=f"[{self._batch_current}/{self._batch_total}] 실패: {error_msg}",
+                ))
             except Exception as e:
                 error_msg = sanitize_error_message(str(e))
                 error_type, error_detail = parse_dce_error(error_msg)
@@ -1438,13 +1482,20 @@ class DiscordExporterGUI:
         except ExportError as e:
             # Error message is already sanitized in exporter
             safe_msg = sanitize_error_message(str(e), self.config.get_token())
-            error_type, error_detail = parse_dce_error(safe_msg)
-            solution = get_error_solution(error_type) if error_type != 'unknown' else self.ERROR_SOLUTIONS["network"]
+            solutions = {
+                ErrorCode.AUTH: self.ERROR_SOLUTIONS["token"],
+                ErrorCode.FORBIDDEN: "채널 접근 권한을 확인하세요.",
+                ErrorCode.NOT_FOUND: "채널 또는 서버 ID를 확인하세요.",
+                ErrorCode.RATE: "잠시 후 다시 시도하세요.",
+                ErrorCode.NET: "인터넷 연결을 확인하세요.",
+                ErrorCode.IO: self.ERROR_SOLUTIONS["permission"],
+            }
 
             self.log_queue.put({
                 "type": "error",
-                "error": f"{safe_msg}\n\n{error_detail}" if error_type != 'unknown' else safe_msg,
-                "solution": solution
+                "error": safe_msg,
+                "solution": solutions.get(e.code, "로그를 확인하고 다시 시도하세요."),
+                "code": e.code,
             })
 
         except Exception as e:
@@ -1694,7 +1745,7 @@ class DiscordExporterGUI:
         except Exception as e:
             self._log(f"폴더 열기 실패: {e}", "WARNING")
 
-    def _on_export_error(self, error: str, solution: str):
+    def _on_export_error(self, error: str, solution: str, code=None):
         """Handle export error."""
         self._set_running_state(False)
         self.exporter = None
@@ -1705,6 +1756,9 @@ class DiscordExporterGUI:
             "내보내기 실패",
             f"{error}\n\n해결 방법:\n{solution}"
         )
+        if code == ErrorCode.AUTH:
+            self._prompt_for_token()
+            self._update_status_bar()
 
     def _show_error_dialog(self, errors: list):
         """Show validation error dialog with solutions."""
@@ -1939,11 +1993,24 @@ class DiscordExporterGUI:
         self.root.mainloop()
 
 
+def normalize_token_input(raw: str) -> str:
+    """Remove common header prefixes and pasted quote marks before validation."""
+    token = raw.strip()
+    if token.lower().startswith('authorization:'):
+        token = token.partition(':')[2].strip()
+    if token.lower().startswith('bearer '):
+        token = token[7:].strip()
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
+        token = token[1:-1].strip()
+    return token
+
+
 class TokenDialog:
     """Dialog for setting Discord token."""
 
     def __init__(self, parent, config: ConfigManager):
         self.config = config
+        self.parent = parent
         self.was_saved = False  # Track if token was saved
 
         self.top = tk.Toplevel(parent)
@@ -1952,7 +2019,7 @@ class TokenDialog:
         self.top.grab_set()
 
         # Center on parent
-        self.top.geometry("450x180")
+        self.top.geometry("560x300")
 
         self._create_widgets()
 
@@ -1970,9 +2037,20 @@ class TokenDialog:
         ttk.Label(frame, text=status_text).pack(anchor=tk.W)
 
         # Help text for first-time users
-        help_text = "Discord 개발자 도구(F12) → Network → authorization 헤더에서 토큰을 복사하세요."
+        help_text = "Discord 웹 브라우저에서만 아래 순서로 확인하세요 (데스크톱 앱 제외)."
         help_label = ttk.Label(frame, text=help_text, foreground="gray")
         help_label.pack(anchor=tk.W, pady=(5, 0))
+
+        guide = tk.Canvas(frame, height=65, highlightthickness=0)
+        guide.pack(fill=tk.X, pady=(5, 0))
+        steps = [(5, 160, "브라우저에서\nDiscord 열기"),
+                 (190, 345, "F12 → Network\n채널 클릭"),
+                 (375, 530, "messages 요청\nauthorization 복사")]
+        for left, right, label in steps:
+            guide.create_rectangle(left, 5, right, 60, outline="#777777")
+            guide.create_text((left + right) // 2, 32, text=label, width=145)
+        guide.create_text(175, 32, text="→")
+        guide.create_text(360, 32, text="→")
 
         # New token entry (masked!)
         ttk.Label(frame, text="새 토큰:").pack(anchor=tk.W, pady=(10, 0))
@@ -1988,17 +2066,21 @@ class TokenDialog:
         btn_frame = ttk.Frame(frame)
         btn_frame.pack(fill=tk.X, pady=(15, 0))
 
-        ttk.Button(
+        self.btn_save = ttk.Button(
             btn_frame,
-            text="저장",
+            text="확인 후 저장",
             command=self._on_save
-        ).pack(side=tk.LEFT, padx=(0, 10))
+        )
+        self.btn_save.pack(side=tk.LEFT, padx=(0, 10))
 
         ttk.Button(
             btn_frame,
             text="취소",
             command=self.top.destroy
         ).pack(side=tk.LEFT)
+
+        self.lbl_validation = ttk.Label(frame, text="", foreground="gray")
+        self.lbl_validation.pack(anchor=tk.W, pady=(10, 0))
 
         # Bind Enter key to save
         self.ent_token.bind("<Return>", lambda e: self._on_save())
@@ -2018,14 +2100,53 @@ class TokenDialog:
         return "break"  # Prevent default handling
 
     def _on_save(self):
-        token = self.ent_token.get().strip()
-        if token:
-            self.config.set_token(token)
-            self.was_saved = True
-            messagebox.showinfo("완료", "토큰이 저장되었습니다.")
-            self.top.destroy()
-        else:
+        token = normalize_token_input(self.ent_token.get())
+        if not token:
             messagebox.showwarning("경고", "토큰을 입력해주세요.")
+            return
+
+        self.btn_save.config(state=tk.DISABLED)
+        self.lbl_validation.config(text="토큰 확인 중...", foreground="gray")
+
+        def verify():
+            try:
+                if not self.config.get_dce_path():
+                    install_latest(self.config)
+                exporter = Exporter(self.config)
+                exporter._token = token
+                guilds = exporter.list_guilds()
+                count = sum(bool(re.match(r'^\s*\d{17,20}\s*\|', line))
+                            for line in guilds.splitlines())
+            except ExportError as exc:
+                safe = sanitize_error_message(str(exc), token)
+                code = exc.code
+                self.parent.after(0, lambda: self._verification_failed(safe, code))
+                return
+            except Exception as exc:
+                safe = sanitize_error_message(str(exc), token)
+                self.parent.after(0, lambda: self._verification_failed(safe, ErrorCode.UNKNOWN))
+                return
+            self.parent.after(0, lambda: self._verification_succeeded(token, count))
+
+        threading.Thread(target=verify, daemon=True).start()
+
+    def _verification_failed(self, message: str, code: ErrorCode):
+        if not self.top.winfo_exists():
+            return
+        self.btn_save.config(state=tk.NORMAL)
+        if code == ErrorCode.AUTH:
+            self.lbl_validation.config(text="인증 실패: 토큰을 다시 확인하세요.", foreground="red")
+        else:
+            self.lbl_validation.config(text="확인 실패: 네트워크와 DCE 상태를 확인하세요.", foreground="red")
+        messagebox.showerror("토큰 확인 실패", message, parent=self.top)
+
+    def _verification_succeeded(self, token: str, count: int):
+        if not self.top.winfo_exists():
+            return
+        self.config.set_token(token)
+        self.was_saved = True
+        messagebox.showinfo("토큰 확인", f"로그인됨: 서버 {count}개", parent=self.top)
+        self.top.destroy()
 
 
 def main():
