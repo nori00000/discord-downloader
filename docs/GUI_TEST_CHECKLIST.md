@@ -6,6 +6,11 @@
 
 ---
 
+## 저장소 링크 확인
+
+- [ ] 메인 창 아래 `Made by nori00000 · GitHub` 버튼이 보인다.
+- [ ] 버튼을 누르면 `https://github.com/nori00000/discord-downloader`가 열린다.
+
 ## 테스트 환경 준비
 
 ```bash

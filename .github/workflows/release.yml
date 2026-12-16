@@ -70,3 +70,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" assets/* --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag
+      - name: Add developer credit to release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body > release-notes.md
+          cat >> release-notes.md <<'EOF'
+
+          ---
+
+          만든 사람: [nori00000](https://github.com/nori00000). 도움이 됐다면 [저장소에 Star](https://github.com/nori00000/discord-downloader)를 부탁드립니다.
+
+          Made by [nori00000](https://github.com/nori00000). If this helped, please [Star the repository](https://github.com/nori00000/discord-downloader).
+          EOF
+          gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --notes-file release-notes.md

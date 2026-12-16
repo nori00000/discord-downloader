@@ -8,6 +8,12 @@
 
 Mac에서 “확인되지 않은 개발자” 경고가 나오면 앱을 우클릭해 **열기**를 선택하세요.
 
+## 개발자 / Developer
+
+만든 사람: [nori00000](https://github.com/nori00000). 프로필에서 다른 공개 저장소도 둘러보세요. 이 도구가 도움이 됐다면 [저장소에 Star](https://github.com/nori00000/discord-downloader)를 부탁드립니다. 버그와 기능 요청은 [Issues](https://github.com/nori00000/discord-downloader/issues)에 남겨주세요.
+
+Made by [nori00000](https://github.com/nori00000). Explore the developer's other public repositories on their profile. If this tool helped, please [Star the repository](https://github.com/nori00000/discord-downloader). Report bugs and request features in [Issues](https://github.com/nori00000/discord-downloader/issues).
+
 > **한눈에 / At a glance**
 >
 > A cross-platform CLI/GUI wrapper around DiscordChatExporter.Cli for exporting Discord chat logs into local files.
