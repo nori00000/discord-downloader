@@ -41,7 +41,6 @@ Thumbs.db
 exports/
 *.html
 *.json
-!collect.example.json
 *.csv
 *.txt
 
@@ -56,9 +55,6 @@ config.json
 htmlcov/
 
 # Private exports (added before first commit)
-/out/
-/raw/
-/data/
 우리끼리만.md
 down file/
 Discord Exporter.app/
