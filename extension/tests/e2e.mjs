@@ -9,10 +9,11 @@ import { runInNewContext } from 'node:vm';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const strategy = runInNewContext((await readFile(path.join(root, 'uploader.js'), 'utf8')) + '\nUploader');
+const strategy = runInNewContext((await readFile(path.join(root, 'uploader.js'), 'utf8')) + '\nUploader', { URL });
 const presignedReceived = [];
-const presigned = strategy.create({ mode: 'presigned',
-  getPresignedPut: async ({ kind, id, sha256 }) => ({ url: 'https://r2.example.test/' + kind + '/' + id, expected_sha256: sha256, headers: { 'X-Content-SHA256': sha256 } }),
+const presigned = strategy.create({ mode: 'presigned', confirmPath: '/confirm',
+  request: async (path, method, body) => { assert.equal(path, '/confirm'); assert.equal(method, 'POST'); return { confirmed: true }; },
+  getPresignedPut: async ({ kind, id, sha256 }) => ({ upload_url: 'https://r2.example.test/' + kind + '/' + id, upload_origin: 'https://r2.example.test', method: 'PUT', headers: { 'X-Content-SHA256': sha256 } }),
   fetcher: async (url, options) => { assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.headers['X-Content-SHA256'], sha(options.body));
     presignedReceived.push(url); return { ok: true, status: 200 }; } });
@@ -41,7 +42,11 @@ try {
     assert.equal(request.headers().authorization, 'Bearer fake-test-only');
     if (p.endsWith('/tickets') && request.method() === 'GET') return json({ tickets: [{ ticket_no: 'T-1', target_type: null, locked_at: null }] });
     if (p.endsWith('/lock')) { server.locked = true; server.lockCount++; return json({ ok: true }); }
-    if (p.endsWith('/uploads') && request.method() === 'POST') { assert.ok(server.locked); server.createCount++; return json({ upload_id: 'U-1' }); }
+    if (p.endsWith('/uploads') && request.method() === 'POST') {
+      assert.equal(request.headers()['idempotency-key'].length > 10, true);
+      assert.equal(JSON.parse(body.toString()).channel_id, '456');
+      server.locked = true; server.createCount++; return json({ upload_id: 'U-1', transfer_mode: 'server' });
+    }
     if (p.endsWith('/uploads/U-1') && request.method() === 'GET') return json({
       chunks: [...server.chunks].map(([seq, hash]) => ({ seq, sha256: hash })),
       attachments: [...server.attachments].map(([attachment_id, hash]) => ({ attachment_id, sha256: hash })) });
@@ -80,18 +85,21 @@ try {
   assert.ok(server.failedOnce); assert.equal(server.chunks.size, 0);
   await popup.close();
   popup = await context.newPage(); await popup.goto('chrome-extension://' + id + '/popup.html');
-  await popup.locator('#retry').waitFor({ state: 'visible' });
-  await popup.evaluate(() => { License.client = License.createClient({ enabled: true }); Upload.client = Upload.createClient({ enabled: true }); });
-  await popup.locator('#retry').click();
+  await popup.evaluate(async () => {
+    License.client = License.createClient({ enabled: true }); Upload.client = Upload.createClient({ enabled: true });
+    const [tab] = await chrome.tabs.query({ url: 'https://discord.com/channels/123/456*' });
+    render(await chrome.tabs.sendMessage(tab.id, { type: 'STATUS' }));
+  });
   await popup.locator('#done').waitFor({ state: 'visible' });
   await popup.screenshot({ path: path.join(root, 'screenshots/02-complete.png') });
-  assert.equal(server.chunks.size, 1); assert.equal(server.attachments.size, 1);
-  assert.equal(server.lockCount, 1); assert.equal(server.createCount, 1);
+  assert.equal(server.chunks.size, 1); assert.equal(server.attachments.size, 2);
+  assert.ok([...server.attachments.values()].every(hash => hash === sha(Buffer.from('synthetic attachment\n'))));
+  assert.equal(server.lockCount, 0); assert.equal(server.createCount, 1);
   assert.equal(server.completed.message_count, 4); assert.equal(server.completed.channel_id, '456');
-  assert.equal(server.completed.extension_version, '0.1.0');
+  assert.equal(server.completed.extension_version, '0.2.0');
   assert.equal(server.completed.selector_version, '2026-12-16.2');
   assert.equal(server.completed.chunk_hashes.length, 1);
-  assert.equal(server.completed.attachment_hashes.length, 1);
+  assert.equal(server.completed.attachment_hashes.length, 2);
   assert.match(await popup.locator('#summary').textContent(), /4개 메시지/);
   assert.equal((await popup.locator('#bundles').getAttribute('href')), 'https://sociai.org/discord/my/bundles');
   await channel.goto('https://discord.com/channels/123/456?virtual=1');
@@ -101,7 +109,7 @@ try {
     await chrome.tabs.sendMessage(tab.id, { type: 'START' });
     return tab.id;
   });
-  await popup.waitForTimeout(5500);
+  await popup.waitForTimeout(8500);
   const virtualStatus = await popup.evaluate(tabId => chrome.tabs.sendMessage(tabId, { type: 'FINISH' }), virtual);
   assert.equal(virtualStatus.messages.length, 6);
   await channel.evaluate(() => history.pushState({}, '', '/channels/123/999'));
@@ -128,7 +136,7 @@ try {
   assert.equal(await channel.locator('article[id^="chat-messages-456-"]').count(), 4);
   assert.equal(await channel.locator('article[id^="chat-messages-100"]').count(), 0);
   const prefixPopup = await context.newPage(); await prefixPopup.goto('chrome-extension://' + id + '/popup.html');
-  await prefixPopup.evaluate(() => { License.client = { checkEntitlement: async () => ({ allowed: true, ticketNo: 'fixture-only' }) }; });
+  await prefixPopup.evaluate(() => { License.client = { selectTicket: async () => ({ allowed: true, ticketNo: 'fixture-only' }) }; });
   await prefixPopup.locator('#agree').check(); await prefixPopup.locator('#start').click();
   await prefixPopup.locator('#count').getByText('4개 메시지').waitFor();
   assert.equal(await prefixPopup.locator('#error').isHidden(), true);

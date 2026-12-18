@@ -26,8 +26,8 @@ const { License } = runInNewContext(script + '\n({ License })', {
   fetch: () => { throw Error('unexpected network'); }, Date, Number, atob, TextEncoder
 });
 assert.equal(License.config.enabled, true);
-assert.equal(License.config.signingKeysUrl, 'https://sociai.org/.well-known/sociai-signing-keys.json');
 assert.equal(License.config.signingKeyId, 'sociai-discord-2026-12-16');
+assert.match(License.config.signingPublicKeyPem, /MCowBQYDK2VwAyEA/);
 let currentTime = 1000, calls = 0;
 const client = License.createClient({ enabled: true, identity, session, random: webcrypto, now: () => currentTime,
   fetcher: async (url, options) => {
@@ -47,7 +47,7 @@ await client.connect();
 assert.equal(started.interactive, true);
 assert.equal(await client.getBearer(), 'fake-test-only');
 assert.equal(values.get('bearerExpiresAt'), currentTime + 3600000);
-await assert.rejects(() => client.checkEntitlement({ target_type: 'dm', dm_id: '1' }), /다시 연결/);
+await assert.rejects(() => client.selectTicket({ target_type: 'dm', dm_id: '1' }), /다시 연결/);
 assert.equal(calls, 1);
 assert.equal(values.has('bearer'), false);
 await assert.rejects(() => client.getBearer(), /다시 연결/);

@@ -1,18 +1,25 @@
 // PUT transfer strategies. Presigned URL acquisition is injected once the server API is final.
 var Uploader = (() => {
-  function create({ mode = 'direct', request, fetcher = fetch, getPresignedPut } = {}) {
+  function create({ mode = 'server', request, fetcher = fetch, getPresignedPut, confirmPath } = {}) {
     return {
       async put({ path, kind, id, bytes, sha256, headers = {} }) {
-        if (mode === 'direct') return request(path, 'PUT', bytes, { 'X-Content-SHA256': sha256, ...headers });
+        if (mode === 'server') return request(path, 'PUT', bytes, { 'X-Content-SHA256': sha256, ...headers });
         if (mode !== 'presigned') throw new Error('알 수 없는 전송 방식');
         if (!getPresignedPut) throw new Error('Presigned URL 발급 규격이 준비되지 않았습니다.');
-        const grant = await getPresignedPut({ kind, id, sha256, bytes: bytes.length });
-        if (!grant?.url || grant.expected_sha256 !== sha256) throw new Error('Presigned URL 해시가 일치하지 않습니다.');
-        const response = await fetcher(grant.url, { method: 'PUT', body: bytes, credentials: 'omit', redirect: 'error',
-          headers: grant.headers || {} });
+        const grant = await getPresignedPut({ kind, id, sha256, bytes: bytes.length, path, headers });
+        if (!grant?.upload_url || grant.method !== 'PUT') throw new Error('Presigned URL 발급 응답을 확인할 수 없습니다.');
+        const uploadUrl = new URL(grant.upload_url);
+        if (uploadUrl.protocol !== 'https:' || uploadUrl.username || uploadUrl.password || !grant.upload_origin || uploadUrl.origin !== grant.upload_origin) {
+          throw new Error('Presigned 업로드 도메인 확인에 실패했습니다.');
+        }
+        let response;
+        try { response = await fetcher(uploadUrl.href, { method: grant.method, body: bytes, credentials: 'omit', redirect: 'error',
+          headers: grant.headers || {} }); }
+        catch (error) { error.retryable = true; throw error; }
         if (!response.ok) throw new Error('Presigned PUT 실패: HTTP ' + response.status);
-        // R2's 2xx acknowledges bytes, not the server-side hash. Upload.run verifies GET status.
-        return { pending_server_hash: true };
+        const identity = kind === 'chunk' ? { kind, seq: id } : { kind, attachment_id: id };
+        return request(confirmPath, 'POST', JSON.stringify({ ...identity, sha256, bytes: bytes.length }),
+          { 'Content-Type': 'application/json' });
       }
     };
   }

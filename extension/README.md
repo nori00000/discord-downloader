@@ -12,12 +12,11 @@ Web Store 등록 시 이 개인키와 확장 ID의 일치를 확인해야 합니
 
 팝업의 **sociai 계정 연결**은 클릭한 경우에만 `chrome.identity.launchWebAuthFlow`를
 시작합니다. 콜백 fragment의 `state`와 redirect URL을 확인하고 `access_token`을
-`chrome.storage.session`에 1시간 동안만 보관합니다. 401이나 만료 시
-재연결이 필요합니다. 서버 서명 검증용 설정은
-`https://sociai.org/.well-known/sociai-signing-keys.json`, key ID
-`sociai-discord-2026-12-16`입니다. 확장의 `License.client.sign()`은 서명 응답을
-해당 공개키로 Ed25519 검증한 뒤 반환합니다. 연결·이용권 조회·대상 잠금·서명 호출은
-실서버 경로를 사용합니다. 실제 업로드는 1b API가 준비될 때까지 비활성입니다.
+`chrome.storage.session`에 1시간 동안만 보관합니다. 업로드 ID와 Idempotency-Key는
+재시작 후 업로드를 이어 가도록 `chrome.storage.local`에 보관합니다. 401이나 만료 시
+재연결이 필요합니다. 서명 검증 공개키는 `license.js`에 고정돼 있고 key ID는
+`sociai-discord-2026-12-16`입니다. 이용권 대상 잠금과 사용은 `/uploads` 생성에서
+서버가 원자적으로 처리합니다. 실제 업로드는 sociai 서버가 시험 저장을 활성화할 때까지 비활성입니다.
 
 ## 본인 테스트 서버 시험 절차
 
@@ -31,6 +30,8 @@ Web Store 등록 시 이 개인키와 확장 ID의 일치를 확인해야 합니
 
 ## 구현 경계
 
-Discord DOM 선택자는 `selectors.js`에 모으고 `selector_version`을 완료 요청에 기록합니다. 화면에 없는 작성자 ID·시각은 `null`로 둡니다. 이모지 이미지·임베드·스티커·리액션·전달 메시지의 전체 표현은 아직 보존되지 않습니다. 메시지는 500개씩, 최대 10MB로 나눕니다. 첨부는 25MB를 넘거나 원본이 404 등으로 접근 불가하면 건너뛰고 완료 화면과 완료 요청의 `skipped_attachments`에 기록합니다. 서버 상태 조회 뒤 이미 받은 해시와 같은 조각·첨부는 다시 보내지 않습니다. `/complete`에는 `chunk_hashes`(seq·sha256), `attachment_hashes`(attachment_id·sha256)를 넣고 직전 서버 상태와 대조합니다. 전송 방식은 `uploader.js`의 `direct`와 `presigned` 중 설정할 수 있으며, presigned URL 발급 API가 확정되기 전에는 발급 함수를 주입하는 구조입니다. URL은 저장·출력하지 않습니다.
+고객용 설치 절차와 화면은 [INSTALL-KO.md](INSTALL-KO.md)를 참고하세요. `extension-v*` 태그를 공개하면 개발자 모드 설치 ZIP을 GitHub Release에 첨부합니다.
+
+Discord DOM 선택자는 `selectors.js`에 모으고 `selector_version`을 완료 요청에 기록합니다. 화면에 없는 작성자 ID·시각은 `null`로 둡니다. 이모지 이미지·임베드·스티커·리액션·전달 메시지의 전체 표현은 아직 보존되지 않습니다. 메시지는 500개씩, 최대 10MiB로 나누며 조각과 첨부를 합쳐 이용권당 500MiB로 제한합니다. 화면에 표시된 이미지와 첨부를 직접 받아 원본 크기를 확인합니다. 원본에 접근할 수 없으면 `skipped_attachments`에 기록합니다. 전체 한도를 넘으면 업로드 객체를 만들거나 이용권을 잠그기 전에 미리 안내합니다. 재접속하면 서버 상태를 조회해 같은 SHA-256으로 이미 받은 조각·첨부를 건너뜁니다. `/complete`에는 `chunk_hashes`와 `attachment_hashes`를 보내고 서버 수신 목록과 대조합니다. API가 선택한 `server` 또는 `presigned` 모드를 한 인터페이스로 처리합니다. Presigned URL은 HTTPS이며 URL origin과 `upload_origin`이 정확히 같을 때만 사용합니다. URL은 메모리에서만 쓰며 저장·출력하지 않습니다. R2/Tigris 도메인은 저장소가 결정되면 manifest의 선택적 host permission에 고정합니다.
 
 이전에 만든 로컬 묶음 구현(`bundle.js`, `zip.js`)은 서버 쪽 재사용 참고용으로만 남겨 두었습니다. 확장 팝업은 이를 로드하지 않습니다.
