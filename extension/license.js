@@ -48,6 +48,15 @@ var License = (() => {
     }
     return {
       connect, getBearer,
+      async checkEd25519Support() {
+        try {
+          const encoded = config.signingPublicKeyPem.match(/^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+)\s+-----END PUBLIC KEY-----\s*$/)?.[1];
+          if (!encoded) return false;
+          const der = Uint8Array.from(atob(encoded.replace(/\s/g, '')), c => c.charCodeAt(0));
+          await cryptoProvider.subtle.importKey('spki', der, 'Ed25519', false, ['verify']);
+          return true;
+        } catch { return false; }
+      },
       async selectTicket(target) {
         await getBearer();
         const list = await request('/api/ext/v1/tickets');

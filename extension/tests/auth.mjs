@@ -7,7 +7,7 @@ const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.me
 const id = [...createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16)]
   .map(n => 'abcdefghijklmnop'[n >> 4] + 'abcdefghijklmnop'[n & 15]).join('');
 assert.equal(id, 'mbnpgmelnkiihaggcfokoecpgdfffiom');
-assert.deepEqual(manifest.permissions.sort(), ['activeTab', 'identity', 'scripting', 'storage'].sort());
+assert.deepEqual(manifest.permissions.sort(), ['identity', 'scripting', 'storage'].sort());
 const redirect = `https://${id}.chromiumapp.org/connect`;
 const values = new Map();
 const session = {

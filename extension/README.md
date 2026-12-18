@@ -16,7 +16,7 @@ Web Store 등록 시 이 개인키와 확장 ID의 일치를 확인해야 합니
 재시작 후 업로드를 이어 가도록 `chrome.storage.local`에 보관합니다. 401이나 만료 시
 재연결이 필요합니다. 서명 검증 공개키는 `license.js`에 고정돼 있고 key ID는
 `sociai-discord-2026-12-16`입니다. 이용권 대상 잠금과 사용은 `/uploads` 생성에서
-서버가 원자적으로 처리합니다. 실제 업로드는 sociai 서버가 시험 저장을 활성화할 때까지 비활성입니다.
+서버가 원자적으로 처리합니다. 업로드 사용 가능 여부는 sociai 서버 기능 게이트가 정하며, 저장소 준비 전에는 `uploads_unavailable` 응답으로 이용권을 잠그지 않습니다.
 
 ## 본인 테스트 서버 시험 절차
 
@@ -26,12 +26,12 @@ Web Store 등록 시 이 개인키와 확장 ID의 일치를 확인해야 합니
 4. **실제 화면 선택자 체크:** 테스트 메시지 수가 0이 아닌지, 채널·메시지 ID, 작성자와 연속 메시지 작성자, 원본 시각과 KST, 답장·수정 표시, 첨부 원본이 결과에 들어오는지 확인합니다. 수집 중 다른 채널로 이동하면 오류로 멈춰야 합니다. Discord 화면 구조가 바뀌면 `selectors.js`의 선택자와 버전을 갱신합니다.
 5. 완료 화면의 메시지 수·미수집 첨부 목록을 확인하고 **sociai에서 완성본 확인**을 엽니다. 끊기면 **업로드 다시 시도**를 눌러 같은 이용권과 업로드 ID에서 이어 보냅니다.
 
-**현재 실제 업로드는 비활성입니다.** 1b API와 보관 기간·삭제 문구가 확정되어야 3~5단계를 실제 계정에서 끝까지 실행할 수 있습니다. 현재 동의 화면은 정책 미확정을 명시하며 실업로드를 허용하지 않습니다. 지금은 `npm ci && npm test`로 가상 Discord 페이지와 가짜 sociai 서버에서 흐름을 검증합니다. 이 시험은 실제 계정에 접속하지 않습니다. `screenshots/`의 두 화면도 가상 데이터입니다.
+**현재 운영 서버 업로드는 저장소 준비 전까지 비활성입니다.** 실제 sociai 시험 서버에서 storage를 켜면 동일한 확장 흐름으로 검증할 수 있습니다. `npm ci && npm test`는 가상 Discord 페이지와 모의 sociai API로 실행하며 실제 계정에 접속하지 않습니다. `screenshots/`의 두 화면도 합성 데이터입니다.
 
 ## 구현 경계
 
 고객용 설치 절차와 화면은 [INSTALL-KO.md](INSTALL-KO.md)를 참고하세요. `extension-v*` 태그를 공개하면 개발자 모드 설치 ZIP을 GitHub Release에 첨부합니다.
 
-Discord DOM 선택자는 `selectors.js`에 모으고 `selector_version`을 완료 요청에 기록합니다. 화면에 없는 작성자 ID·시각은 `null`로 둡니다. 이모지 이미지·임베드·스티커·리액션·전달 메시지의 전체 표현은 아직 보존되지 않습니다. 메시지는 500개씩, 최대 10MiB로 나누며 조각과 첨부를 합쳐 이용권당 500MiB로 제한합니다. 화면에 표시된 이미지와 첨부를 직접 받아 원본 크기를 확인합니다. 원본에 접근할 수 없으면 `skipped_attachments`에 기록합니다. 전체 한도를 넘으면 업로드 객체를 만들거나 이용권을 잠그기 전에 미리 안내합니다. 재접속하면 서버 상태를 조회해 같은 SHA-256으로 이미 받은 조각·첨부를 건너뜁니다. `/complete`에는 `chunk_hashes`와 `attachment_hashes`를 보내고 서버 수신 목록과 대조합니다. API가 선택한 `server` 또는 `presigned` 모드를 한 인터페이스로 처리합니다. Presigned URL은 HTTPS이며 URL origin과 `upload_origin`이 정확히 같을 때만 사용합니다. URL은 메모리에서만 쓰며 저장·출력하지 않습니다. R2/Tigris 도메인은 저장소가 결정되면 manifest의 선택적 host permission에 고정합니다.
+Discord DOM 선택자는 `selectors.js`에 모으고 `selector_version`을 완료 요청에 기록합니다. 화면에 없는 작성자 ID·시각은 `null`로 둡니다. 이모지 이미지·임베드·스티커·리액션·전달 메시지의 전체 표현은 아직 보존되지 않습니다. 메시지는 500개씩, 최대 10MiB로 나누며 조각과 첨부를 합쳐 이용권당 500MiB로 제한합니다. 화면에 표시된 이미지와 첨부를 직접 받아 원본 크기를 확인합니다. 원본에 접근할 수 없으면 `skipped_attachments`에 기록합니다. 전체 한도를 넘으면 업로드 객체를 만들거나 이용권을 잠그기 전에 미리 안내합니다. 재접속하면 서버 상태를 조회해 같은 SHA-256으로 이미 받은 조각·첨부를 건너뜁니다. `/complete`에는 `chunk_hashes`와 `attachment_hashes`를 보내고 서버 수신 목록과 대조합니다. API가 선택한 `server` 또는 `presigned` 모드를 한 인터페이스로 처리합니다. Presigned URL은 HTTPS이며 URL origin과 `upload_origin`이 정확히 같고 코드의 허용 origin 목록에 있을 때만 사용합니다. URL은 메모리에서만 쓰며 저장·출력하지 않습니다. 업로드 origin과 optional host permission은 sociai가 정한 저장소 endpoint에 맞춰 배포 전에 고정해야 합니다. 현재 목록은 비어 있으므로 presigned 전송은 fail closed입니다.
 
 이전에 만든 로컬 묶음 구현(`bundle.js`, `zip.js`)은 서버 쪽 재사용 참고용으로만 남겨 두었습니다. 확장 팝업은 이를 로드하지 않습니다.

@@ -49,4 +49,5 @@ const oldChrome = License.createClient({ session, fetcher, signingPublicKeyPem: 
   subtle: { importKey: async () => { const error = new Error('Ed25519 unsupported'); error.name = 'NotSupportedError'; throw error; } }
 } });
 await assert.rejects(() => oldChrome.sign(ticketNo, { manifest, sha256sums, collected_at }), /최신 버전으로 업데이트/);
+assert.equal(await oldChrome.checkEd25519Support(), false);
 console.log('sign passed; Ed25519 verification, bearer headers, altered signature and payload rejection');
