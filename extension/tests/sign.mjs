@@ -14,7 +14,7 @@ const signedPayload = JSON.stringify({ ticket_no: ticketNo, collected_at, target
   manifest, sha256sums, signed_at: collected_at, key_id: keyId });
 const original = { ticket_no: ticketNo, signed_at: collected_at, key_id: keyId, algorithm: 'Ed25519',
   signature: edSign(null, Buffer.from(signedPayload), privateKey).toString('base64'), signed_payload: signedPayload };
-let signed = original, keys = { keys: [{ key_id: keyId, algorithm: 'Ed25519', public_key_pem: pem }] };
+let signed = original;
 const calls = [];
 const session = { get: async () => ({ bearer: 'fake-test-only', bearerExpiresAt: Date.now() + 3600000 }),
   set: async () => {}, remove: async () => {} };
@@ -26,18 +26,16 @@ const fetcher = async (url, options) => {
     assert.deepEqual(JSON.parse(options.body), { manifest, sha256sums, collected_at });
     return { status: 200, ok: true, json: async () => signed };
   }
-  assert.equal(url, 'https://sociai.org/.well-known/sociai-signing-keys.json');
-  return { status: 200, ok: true, json: async () => keys };
+  throw new Error('Unexpected signing key fetch: ' + url);
 };
 const script = await readFile(new URL('../license.js', import.meta.url), 'utf8');
 const { License } = runInNewContext(script + '\n({ License })', {
   chrome: { storage: { session } }, crypto: webcrypto, URL, URLSearchParams, Uint8Array, atob,
   TextEncoder, Date, Number, fetch: fetcher
 });
-const client = License.createClient({ session, fetcher });
+const client = License.createClient({ session, fetcher, signingPublicKeyPem: pem });
 assert.equal((await client.sign(ticketNo, { manifest, sha256sums, collected_at })).signature, original.signature);
-assert.deepEqual(calls, ['https://sociai.org/api/ext/v1/tickets/T-test/sign',
-  'https://sociai.org/.well-known/sociai-signing-keys.json']);
+assert.deepEqual(calls, ['https://sociai.org/api/ext/v1/tickets/T-test/sign']);
 signed = { ...original, signature: Buffer.alloc(64).toString('base64') };
 await assert.rejects(() => client.sign(ticketNo, { manifest, sha256sums, collected_at }), /서명 검증/);
 signed = { ...original, key_id: 'wrong-key' };
@@ -45,6 +43,11 @@ await assert.rejects(() => client.sign(ticketNo, { manifest, sha256sums, collect
 signed = { ...original, signed_payload: signedPayload.replace('archive.zip', 'changed.zip') };
 await assert.rejects(() => client.sign(ticketNo, { manifest, sha256sums, collected_at }), /서명 내용/);
 signed = original;
-keys = { keys: [{ key_id: 'wrong-key', algorithm: 'Ed25519', public_key_pem: pem }] };
-await assert.rejects(() => client.sign(ticketNo, { manifest, sha256sums, collected_at }), /공개키/);
+assert.equal(License.config.signingKeyId, keyId);
+assert.match(License.config.signingPublicKeyPem, /MCowBQYDK2VwAyEA/);
+const oldChrome = License.createClient({ session, fetcher, signingPublicKeyPem: pem, cryptoProvider: {
+  subtle: { importKey: async () => { const error = new Error('Ed25519 unsupported'); error.name = 'NotSupportedError'; throw error; } }
+} });
+await assert.rejects(() => oldChrome.sign(ticketNo, { manifest, sha256sums, collected_at }), /최신 버전으로 업데이트/);
+assert.equal(await oldChrome.checkEd25519Support(), false);
 console.log('sign passed; Ed25519 verification, bearer headers, altered signature and payload rejection');

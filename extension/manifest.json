@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Discord 대화 보존",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "action": {
     "default_popup": "popup.html"
   },
   "permissions": [
-    "activeTab",
     "scripting",
     "storage",
     "identity"
@@ -17,8 +16,5 @@
     "https://cdn.discordapp.com/*",
     "https://media.discordapp.net/*"
   ],
-  "background": {
-    "service_worker": "background.js"
-  },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqjqoMlL+ZZzrp9Hq+DK8iLun3SurgkStagXC9EYpld0timY81+41ysE41jLYfl0vlhzPrM1wIpGmLr3u8eyUKdlQJHSHNy2fJwBY8WXRd/69oPdsOzReXkeZSs0qCfqECypyTXUQ3DWEJvn5lDLNa6EoLWICoxT3Uo35aC29aWH31hetH2LsAO8PpKz6d0dP31YQ2DWJ7W3IVUZ3xm0xjTCUPR7yA7d9RrquVLs2v+DbZbyD+2h5UoxxuVtgV/YPi/y6ya9pHwWDNMMdICtesHDK4ObNmR566TZwdm3WWkNXZq7BluHTtrJuEtPCOSZy0z9HIvIGN6n578xPALYSBwIDAQAB"
 }

@@ -1,0 +1,40 @@
+name: Extension developer-mode release
+
+on:
+  push:
+    tags: ["extension-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Verify tag version and extension tests
+        run: |
+          tag_version="${GITHUB_REF_NAME#extension-v}"
+          manifest_version="$(node -p "require('./manifest.json').version")"
+          test "$tag_version" = "$manifest_version"
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+        working-directory: extension
+      - name: Package installable extension
+        run: |
+          mkdir -p release/extension
+          cp extension/{manifest.json,content.js,license.js,popup.css,popup.html,popup.js,selectors.js,upload.js,uploader.js} release/extension/
+          cp -R extension/screenshots release/extension/
+          cp extension/INSTALL-KO.md release/extension/INSTALL-KO.md
+          cd release
+          zip -r "sociai-discord-preservation-${GITHUB_REF_NAME}.zip" extension
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" "release/sociai-discord-preservation-${GITHUB_REF_NAME}.zip" --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag
