@@ -126,7 +126,12 @@ try {
     await chrome.tabs.sendMessage(tab.id, { type: 'START' });
     return tab.id;
   });
-  await popup.waitForTimeout(12000);
+  const virtualDeadline = Date.now() + 30000;
+  while (Date.now() < virtualDeadline) {
+    const status = await popup.evaluate(tabId => chrome.tabs.sendMessage(tabId, { type: 'STATUS' }), virtual);
+    if (status.messages.length >= 6 || status.status === 'complete' || status.status === 'error') break;
+    await popup.waitForTimeout(250);
+  }
   const virtualStatus = await popup.evaluate(tabId => chrome.tabs.sendMessage(tabId, { type: 'FINISH' }), virtual);
   assert.equal(virtualStatus.messages.length, 6);
   await channel.evaluate(() => history.pushState({}, '', '/channels/123/999'));
